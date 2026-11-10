@@ -604,6 +604,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "spike-terminal"
+version = "0.1.0"
+dependencies = [
+ "gtk4",
+ "vte4",
+]
+
+[[package]]
 name = "syn"
 version = "3.0.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"

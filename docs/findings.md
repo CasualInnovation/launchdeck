@@ -2,6 +2,30 @@
 
 Evidence and learnings recorded as the prototype progresses. Newest first within each section.
 
+## T-02: VTE terminal spike (2026-11-10, measurements by the agent; feel check pending the human)
+
+Spike: `spikes/terminal` (release build). Two `vte4::Terminal` tabs spawning `$SHELL` with `TERM=xterm-256color`, `COLORTERM=truecolor`, scrollback 10,000, Ctrl+Shift+T new tab, Ctrl+Shift+N pop-out window, Ctrl+Shift+C/V copy/paste, Ctrl+Shift+M prints RSS. Run: `cargo run --release -p spike-terminal [dir]` (add `SPIKE_NO_CLAUDE=1` to use a shell instead of `claude` in tab 2).
+
+Measured (2 terminals, nothing running, Hyprland on Wayland):
+
+| Metric | Budget | Result |
+|---|---|---|
+| Process start to window presented | < 300 ms | 183-196 ms |
+| Start to first terminal output (shell prompt) | < 500 ms | 194-204 ms (default renderer) |
+| Idle CPU | < 1% | 0.0% |
+| RSS, 2 tabs, default GSK renderer | app < 100 MB + < 40 MB per extra terminal | 123-136 MB total |
+| RSS, 2 tabs, `GSK_RENDERER=cairo` | | 95 MB |
+| RSS, 2 tabs, `GSK_RENDERER=gl` | | 222 MB |
+| Pop-out window | tiles on Hyprland, native Wayland | Yes: second toplevel, `xwayland: false`, `floating: false`, tiled below the first |
+
+Notes:
+- Memory is dominated by the GTK renderer, not VTE: the GSK renderer choice changes RSS from 95 MB (cairo) to 222 MB (gl). Default (Vulkan/ngl) is 123-136 MB, so the "app < 100 MB" budget is a little optimistic for a GTK app; propose raising it to 150 MB for the native shell. Cairo is the lowest-memory option but is CPU-rendered, so scrolling smoothness must be checked before using it.
+- A pop-out adds only about 13 MB.
+- `hyprctl dispatch sendshortcut` did not trigger the widgets' key handlers, so keyboard-driven checks (new tab, copy/paste, mouse in Claude Code's TUI, compose key, Hyprland keybind conflicts) and key-to-pixel feel versus foot need the human. Pop-out was verified with the `SPIKE_AUTOPOP=1` env flag instead.
+- Spawn needs an explicit environment: the spike copies the process environment and sets `TERM`/`COLORTERM` itself.
+
+Pending (human): try `cargo run --release -p spike-terminal` side by side with foot, run `claude` in tab 2, and record: truecolour (for example a gradient test), mouse and scrolling in Claude Code, selection, copy/paste, compose key, any Hyprland keybind clashes, and the overall feel (pass / fail versus foot).
+
 ## T-01: toolchain and dependencies (2026-11-10)
 
 Environment: Rust 1.99.1 (pinned in `mise.toml`), GTK 4.24.1, VTE 0.84.1, WebKitGTK 6.0 (2.54.1). Terminal in use: foot.
