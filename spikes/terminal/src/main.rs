@@ -79,10 +79,12 @@ fn theme() -> Option<Theme> {
 fn apply_theme(term: &Terminal) {
     term.set_cursor_shape(CursorShape::Block);
     term.set_cursor_blink_mode(CursorBlinkMode::Off);
-    term.set_margin_top(14);
-    term.set_margin_bottom(14);
-    term.set_margin_start(14);
-    term.set_margin_end(14);
+    if std::env::var("SPIKE_NO_MARGIN").is_err() {
+        term.set_margin_top(14);
+        term.set_margin_bottom(14);
+        term.set_margin_start(14);
+        term.set_margin_end(14);
+    }
     let Some(t) = theme() else { return };
     let pal: Vec<&gdk::RGBA> = t.palette.iter().collect();
     term.set_colors(Some(&t.fg), Some(&t.bg), &pal);
@@ -206,7 +208,7 @@ fn open_window(app: &Application, dir: &str, title: &str) {
         Ok(cmd) if title == "launchdeck-spike" => add_tab(&nb, dir, &["bash", "-c", &cmd], "cmd"),
         _ => add_tab(&nb, dir, &[&shell()], "shell"),
     }
-    if title == "launchdeck-spike" {
+    if title == "launchdeck-spike" && std::env::var("SPIKE_CMD").is_err() {
         let claude = std::env::var("SPIKE_NO_CLAUDE").is_err();
         let argv: Vec<String> = if claude { vec!["claude".into()] } else { vec![shell()] };
         let argv_refs: Vec<&str> = argv.iter().map(String::as_str).collect();

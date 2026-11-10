@@ -1,6 +1,6 @@
 # 0002 Terminal engine
 
-Status: proposed (2026-11-10)
+Status: accepted (2026-11-10, T-02 spike: measurements in docs/findings.md, human judged look and feel good)
 
 ## Context
 The terminal is the main viewport and hosts Claude Code's TUI: truecolour, mouse, bracketed paste, scrollback, resize, IME, possibly newer keyboard protocols. It must not feel worse than the user's current terminal.
