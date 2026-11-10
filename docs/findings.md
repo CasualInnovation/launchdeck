@@ -2,6 +2,19 @@
 
 Evidence and learnings recorded as the prototype progresses. Newest first within each section.
 
+## T-05: markdown crate (2026-11-10)
+
+`crates/markdown` (package `launchdeck-markdown`): `render_file` / `render_str` return a `Document { html, base_uri, has_mermaid }` for `WebView::load_html`, `classify_link` decides what a clicked link does (same-document anchor, local `.md` as a tab, external to the browser, otherwise blocked), and `READY_TITLE_PREFIX` names the title the page sets when diagrams are drawn. 15 tests pass (`cargo test -p launchdeck-markdown`).
+
+Verification: the crate's output for `docs/architecture.md` opens correctly in Chromium (screenshot checked) and the six-diagram sample renders correctly in WebKitGTK through the crate (screenshot checked; the spike now calls the crate). Rendering the diagram sample with headless Chromium and `--virtual-time-budget` showed ER, Gantt and Class diagrams drawn on top of each other, also with the spike's older `pre.mermaid` markup; WebKit does not, so this is an artifact of that screenshot method and not of the HTML. Do not use headless Chromium virtual time to judge Mermaid layout.
+
+Decisions:
+- Mermaid fences stay inside syntect's `<pre><code class="language-mermaid">`; the crate's CSS makes that block transparent and `display: block`, and `mermaid.js` is told to render `code.language-mermaid`. The script is referenced only when the document has a diagram.
+- GitHub's dark and light stylesheets are separate vendored files (`assets/github-markdown-{dark,light}.css`), so the scheme is forced by the app theme, not by the OS preference. Syntect uses `base16-ocean.dark` or `InspiredGitHub` to match.
+- The theme background is validated as a CSS colour so a theme value cannot break out of the style block.
+- `comrak` is used without default features; `syntect` is added directly with `default-fancy` (pure-Rust regex) because comrak's `syntect` feature leaves the regex engine to the application.
+- The package names are `launchdeck-core` and `launchdeck-markdown`.
+
 ## T-03: markdown and Mermaid in WebKitGTK (2026-11-10)
 
 Spike: `spikes/markdown` (release). comrak 0.59 (GFM extensions, syntect highlighting, alerts) -> HTML -> `webkit6` view, vendored `assets/github-markdown.css` 5.9.0 and `assets/mermaid.min.js` 12.3.0 (5.5 MB, loaded only for documents that contain a mermaid fence), CSP meta tag, nonce for the one inline script. Run: `cargo run --release -p spike-markdown -- [--bench] [--views N] [--shot out.png] file.md...` (`SPIKE_RELATED=1` makes extra views share the first view's web process).

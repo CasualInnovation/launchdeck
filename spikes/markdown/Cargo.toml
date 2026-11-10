@@ -8,4 +8,4 @@ publish.workspace = true
 [dependencies]
 gtk4.workspace = true
 webkit6.workspace = true
-comrak = { version = "0.59", features = ["syntect"] }
+launchdeck-markdown = { path = "../../crates/markdown" }

@@ -7,8 +7,6 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Instant;
 
-use comrak::plugins::syntect::SyntectAdapter;
-use comrak::{markdown_to_html_with_plugins, options::Plugins, Options};
 use gtk4::prelude::*;
 use gtk4::{gio, glib, Application, ApplicationWindow, Box as GBox, Orientation};
 use webkit6::prelude::*;
@@ -18,89 +16,10 @@ fn assets_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets").canonicalize().unwrap()
 }
 
-/// Markdown file -> full HTML document. Raw HTML in the markdown is dropped (comrak `unsafe_` off).
+/// Markdown file -> full HTML document, via the production `launchdeck-markdown` crate.
 fn render(path: &Path) -> (String, bool) {
-    let md = std::fs::read_to_string(path).unwrap_or_else(|e| format!("# Cannot read {path:?}\n\n{e}"));
-    let mut opts = Options::default();
-    opts.extension.table = true;
-    opts.extension.strikethrough = true;
-    opts.extension.tasklist = true;
-    opts.extension.autolink = true;
-    opts.extension.footnotes = true;
-    opts.extension.alerts = true;
-    opts.extension.header_id_prefix = Some(String::new());
-    let adapter = SyntectAdapter::new(Some("base16-ocean.dark"));
-    let mut plugins = Plugins::default();
-    plugins.render.codefence_syntax_highlighter = Some(&adapter);
-    let mut body = markdown_to_html_with_plugins(&md, &opts, &plugins);
-
-    // mermaid fences -> <pre class="mermaid"> (content stays HTML-escaped; the parser decodes it)
-    let mut has_mermaid = false;
-    while let Some(start) = body.find("<pre") {
-        let rest = &body[start..];
-        let Some(end_rel) = rest.find("</pre>") else { break };
-        let block = &rest[..end_rel + 6];
-        if !block.contains("language-mermaid") && !block.contains("lang=\"mermaid\"") {
-            // skip this <pre> by marking it, restored below
-            body.replace_range(start..start + 4, "<PRE");
-            continue;
-        }
-        let inner = block
-            .split_once("<code")
-            .and_then(|(_, c)| c.split_once('>'))
-            .map(|(_, c)| c.trim_end_matches("</pre>").trim_end_matches("</code>"))
-            .unwrap_or("");
-        let plain = strip_tags(inner);
-        let replacement = format!("<pre class=\"mermaid\">{plain}</pre>");
-        body.replace_range(start..start + end_rel + 6, &replacement);
-        has_mermaid = true;
-    }
-    let body = body.replace("<PRE", "<pre");
-
-    let assets = assets_dir();
-    let nonce = format!("{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos());
-    let css = std::fs::read_to_string(assets.join("github-markdown.css")).unwrap();
-    let mermaid_tag = if has_mermaid {
-        format!("<script src=\"file://{}/mermaid.min.js\"></script>", assets.display())
-    } else {
-        String::new()
-    };
-    let html = format!(
-        r#"<!doctype html><html><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src file: data:; style-src 'unsafe-inline'; script-src 'nonce-{nonce}' file:;">
-<meta name="color-scheme" content="dark light">
-<style>{css}
-body {{ margin: 0; background: #1e1e2e; }}
-.markdown-body {{ box-sizing: border-box; max-width: 900px; margin: 0 auto; padding: 32px 24px; }}
-pre.mermaid {{ background: transparent; text-align: center; }}
-</style></head><body><article class="markdown-body">{body}</article>
-{mermaid_tag}
-<script nonce="{nonce}">
-(async () => {{
-  const t0 = performance.now();
-  if (window.mermaid) {{
-    mermaid.initialize({{ startOnLoad: false, securityLevel: 'strict', theme: 'dark' }});
-    try {{ await mermaid.run({{ querySelector: 'pre.mermaid', suppressErrors: true }}); }} catch (e) {{}}
-  }}
-  document.title = 'mm:' + (performance.now() - t0).toFixed(0);
-}})();
-</script></body></html>"#
-    );
-    (html, has_mermaid)
-}
-
-fn strip_tags(s: &str) -> String {
-    let mut out = String::new();
-    let mut in_tag = false;
-    for c in s.chars() {
-        match c {
-            '<' => in_tag = true,
-            '>' if in_tag => in_tag = false,
-            _ if !in_tag => out.push(c),
-            _ => {}
-        }
-    }
-    out
+    let doc = launchdeck_markdown::render_file(path, &assets_dir(), &launchdeck_markdown::Theme::dark());
+    (doc.html, doc.has_mermaid)
 }
 
 /// Sum of RSS and PSS (proportional, shared pages split) over this process and its descendants.
@@ -172,7 +91,7 @@ fn install_policy(wv: &WebView) {
             return false;
         }
         let Some(nav) = decision.downcast_ref::<webkit6::NavigationPolicyDecision>() else { return false };
-        let Some(mut action) = nav.navigation_action() else { return false };
+        let Some(action) = nav.navigation_action() else { return false };
         if action.navigation_type() != NavigationType::LinkClicked {
             return false;
         }
