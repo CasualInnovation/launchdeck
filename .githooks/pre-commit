@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Agents work on task/* branches; main changes go through PR. Human override: ALLOW_MAIN=1 git commit ...
+b=$(git symbolic-ref --short HEAD 2>/dev/null)
+if [ "$b" = main ] || [ "$b" = master ]; then
+  [ "${ALLOW_MAIN:-}" = 1 ] && exit 0
+  echo "blocked: direct commit to $b. Use a task/* branch (ALLOW_MAIN=1 to override, human only)." >&2; exit 1
+fi

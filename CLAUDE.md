@@ -1,0 +1,38 @@
+# launchdeck (other (prototype))
+
+Follows the global human-in-the-loop workflow in `~/.claude/CLAUDE.md` (spec → architecture → tasks → implement → verify → ship, gate at each phase).
+
+## Status
+Phase: 1 (Spec). Update this line as phases complete.
+
+## Docs
+- `docs/vision.md`, `docs/architecture.md`, `docs/decisions/`, `docs/tasks/`
+
+## Commands
+- (fill in)
+
+## Conventions
+- Tests live in `tests/`. Every task adds or updates tests.
+
+## Tasks and branches
+- Task files: `docs/tasks/T-NN-slug.md` (`T-01`, `T-02`, …), with `status: todo|doing|done` and `depends:` in the frontmatter. Do tasks in dependency order; don't start one whose dependencies aren't merged.
+- One task = one branch = one PR: `task/T-NN-slug`, named exactly after the task file. Start with `git switch main && git pull --ff-only && git switch -c task/T-NN-slug` (or `/task T-NN`, which uses a worktree).
+- Never reuse a branch name that already has a merged PR, and never put several tasks' commits on one branch. If the work belongs to another task, stop and switch/create that branch first.
+- Done = acceptance criteria met, tests pass, task `status: done`, and docs updated in the same branch. Then push the branch, open the PR, and stop; the human reviews and merges.
+
+## Git
+- Agents commit/push only to `task/*` branches and open PRs; `main` is protected (PR + human review). Hooks in `.githooks/` enforce this locally.
+- Don't commit generated or local files (databases, `*.db-wal`/`*.db-shm`, `.env`, `node_modules`); keep `.gitignore` current.
+- A `Permission denied` / `permission.rejected` result is a policy block, not a glitch: don't retry or work around it. Report the exact command and let the human run it or change the rule.
+- Flashing hardware always needs human approval.
+
+## Who committed what
+Agent commits carry their own git identity (author = committer): `opencode (qwen36)`, `opencode (gpt-oss)`, `Claude Code`; emails are `<you>+agent-*@…`. Human commits use the normal identity. Launch agents via `oc`, `oc-fallback`, or `claude` (not bare `opencode`) so the identity is set. Check with `git log --format='%h %an | %s'`.
+
+## Stage: Prototype
+**Purpose:** explore and test functionality, design or user experience with something people can actually try. May be partly faked behind the scenes.
+- Write the questions the prototype must answer (`docs/vision.md` → Hypothesis) and how feedback will be gathered.
+- Be real on the surface being tested (the interactions/features under evaluation); fake or stub everything else (data, backends, integrations, auth).
+- Keep structure tidy enough to change fast: light architecture notes, ADRs only for decisions that would be costly to reverse. Tests only for logic that is tricky or being evaluated.
+- Expect to discard or heavily rewrite it. Record what was learned in `docs/findings.md`.
+- Don't harden it (security, scale, performance) unless that is itself what is being tested.
