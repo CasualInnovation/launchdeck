@@ -1,6 +1,6 @@
 # Architecture: launchdeck
 
-Stage: Prototype. Status: **draft, awaiting approval**. Implements `docs/vision.md`. Decisions are recorded in `docs/decisions/`.
+Stage: Prototype. Status: **approved** (2026-11-10). Implements `docs/vision.md`. Decisions are recorded in `docs/decisions/`.
 
 ## Summary
 
