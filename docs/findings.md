@@ -24,6 +24,11 @@ Notes:
 - `hyprctl dispatch sendshortcut` did not trigger the widgets' key handlers, so keyboard-driven checks (new tab, copy/paste, mouse in Claude Code's TUI, compose key, Hyprland keybind conflicts) and key-to-pixel feel versus foot need the human. Pop-out was verified with the `SPIKE_AUTOPOP=1` env flag instead.
 - Spawn needs an explicit environment: the spike copies the process environment and sets `TERM`/`COLORTERM` itself.
 
+Human feedback round 1 and fixes (2026-11-10):
+- Look did not match foot: the spike used VTE defaults. Fixed by reading the Omarchy theme the way foot does (`~/.local/state/omarchy/current/theme/foot.ini` for colours, cursor, selection; `~/.config/foot/foot.ini` for the font, `JetBrainsMono Nerd Font` size 9, 14 px padding, block cursor without blinking). T-12 should read the same files (and `colors.toml`) for the whole app.
+- Ctrl+Shift+C sent Ctrl+C to Claude Code and Ctrl+Shift+N did nothing: the VTE widget consumes those keys in the bubble phase and forwards them to the PTY, so a window-level key controller never sees them. Fixed by installing the controller in the Capture phase. Verified with `wtype`: Ctrl+Shift+N opens the second window, and Ctrl+Shift+C no longer interrupts a running `cat`. Lesson for the app: app shortcuts must use capture-phase controllers or GTK shortcut controllers with the global/managed scope.
+- Mouse selection in Claude Code's `/` menu: not fixed yet, cause unknown. To tell whether VTE forwards mouse events at all, run `SPIKE_CMD='printf "\e[?1000h\e[?1006h"; cat -v' cargo run --release -p spike-terminal` and click: `^[[<0;col;rowM` sequences mean VTE works. Whether the menu accepts clicks in foot is also unconfirmed.
+
 Pending (human): try `cargo run --release -p spike-terminal` side by side with foot, run `claude` in tab 2, and record: truecolour (for example a gradient test), mouse and scrolling in Claude Code, selection, copy/paste, compose key, any Hyprland keybind clashes, and the overall feel (pass / fail versus foot).
 
 ## T-01: toolchain and dependencies (2026-11-10)

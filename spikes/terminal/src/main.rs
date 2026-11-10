@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib, Application, ApplicationWindow, EventControllerKey, Label, Notebook};
-use vte4::{Format, PtyFlags, Terminal, TerminalExt, TerminalExtManual};
+use vte4::{CursorBlinkMode, CursorShape, Format, PtyFlags, Terminal, TerminalExt, TerminalExtManual};
 
 static START: OnceLock<Instant> = OnceLock::new();
 
@@ -27,9 +27,97 @@ fn rss_kb() -> u64 {
         .unwrap_or(0)
 }
 
+
+/// Omarchy theme as foot sees it: ~/.local/state/omarchy/current/theme/foot.ini plus the font
+/// from ~/.config/foot/foot.ini. Falls back to VTE defaults when a file is missing.
+struct Theme {
+    fg: gdk::RGBA,
+    bg: gdk::RGBA,
+    cursor_bg: Option<gdk::RGBA>,
+    cursor_fg: Option<gdk::RGBA>,
+    sel_bg: Option<gdk::RGBA>,
+    sel_fg: Option<gdk::RGBA>,
+    palette: Vec<gdk::RGBA>,
+    font: Option<String>,
+}
+
+fn theme() -> Option<Theme> {
+    let home = std::env::var("HOME").ok()?;
+    let colors = std::fs::read_to_string(format!("{home}/.local/state/omarchy/current/theme/foot.ini")).ok()?;
+    let rgba = |v: &str| gdk::RGBA::parse(format!("#{}", v.trim())).ok();
+    let get = |key: &str| {
+        colors.lines().find_map(|l| l.trim().strip_prefix(&format!("{key}=")).map(str::to_owned))
+    };
+    let mut palette = Vec::new();
+    for prefix in ["regular", "bright"] {
+        for i in 0..8 {
+            palette.push(rgba(&get(&format!("{prefix}{i}"))?)?);
+        }
+    }
+    let mut cur = get("cursor").unwrap_or_default();
+    let cursor_fg = rgba(cur.split_whitespace().next().unwrap_or(""));
+    let cursor_bg = rgba(cur.split_whitespace().nth(1).unwrap_or(""));
+    cur.clear();
+    let font = std::fs::read_to_string(format!("{home}/.config/foot/foot.ini")).ok().and_then(|c| {
+        let f = c.lines().find_map(|l| l.strip_prefix("font="))?.to_owned();
+        let (name, rest) = f.split_once(':').unwrap_or((&f, ""));
+        let size = rest.split(',').find_map(|p| p.strip_prefix("size=")).unwrap_or("10");
+        Some(format!("{name} {size}"))
+    });
+    Some(Theme {
+        fg: rgba(&get("foreground")?)?,
+        bg: rgba(&get("background")?)?,
+        cursor_bg,
+        cursor_fg,
+        sel_bg: get("selection-background").and_then(|v| rgba(&v)),
+        sel_fg: get("selection-foreground").and_then(|v| rgba(&v)),
+        palette,
+        font,
+    })
+}
+
+fn apply_theme(term: &Terminal) {
+    term.set_cursor_shape(CursorShape::Block);
+    term.set_cursor_blink_mode(CursorBlinkMode::Off);
+    term.set_margin_top(14);
+    term.set_margin_bottom(14);
+    term.set_margin_start(14);
+    term.set_margin_end(14);
+    let Some(t) = theme() else { return };
+    let pal: Vec<&gdk::RGBA> = t.palette.iter().collect();
+    term.set_colors(Some(&t.fg), Some(&t.bg), &pal);
+    term.set_color_cursor(t.cursor_bg.as_ref());
+    term.set_color_cursor_foreground(t.cursor_fg.as_ref());
+    term.set_color_highlight(t.sel_bg.as_ref());
+    term.set_color_highlight_foreground(t.sel_fg.as_ref());
+    if let Some(f) = &t.font {
+        term.set_font(Some(&gtk4::pango::FontDescription::from_string(f)));
+    }
+}
+
+fn apply_css() {
+    let Some(t) = theme() else { return };
+    let css = format!(
+        "window, notebook, notebook > stack {{ background: {bg}; color: {fg}; }} \
+         notebook > header {{ background: {bg}; }} notebook > header tab {{ color: {fg}; }}",
+        bg = t.bg,
+        fg = t.fg
+    );
+    let provider = gtk4::CssProvider::new();
+    provider.load_from_string(&css);
+    if let Some(display) = gdk::Display::default() {
+        gtk4::style_context_add_provider_for_display(
+            &display,
+            &provider,
+            gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
+    }
+}
+
 fn new_terminal(dir: &str, argv: &[&str], tag: &str) -> Terminal {
     let term = Terminal::new();
     term.set_scrollback_lines(10_000);
+    apply_theme(&term);
     term.set_hexpand(true);
     term.set_vexpand(true);
     let mut env: Vec<String> = std::env::vars().map(|(k, v)| format!("{k}={v}")).collect();
@@ -75,7 +163,9 @@ fn current_terminal(nb: &Notebook) -> Option<Terminal> {
 }
 
 fn attach_keys(win: &ApplicationWindow, nb: &Notebook, app: &Application, dir: &str) {
+    // Capture phase: the terminal widget would otherwise consume Ctrl+Shift+C/N and send them to the PTY.
     let keys = EventControllerKey::new();
+    keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
     let (nb, app, dir) = (nb.clone(), app.clone(), dir.to_owned());
     keys.connect_key_pressed(move |_, key, _, state| {
         let want = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK;
@@ -112,7 +202,10 @@ fn open_window(app: &Application, dir: &str, title: &str) {
         .default_height(600)
         .child(&nb)
         .build();
-    add_tab(&nb, dir, &[&shell()], "shell");
+    match std::env::var("SPIKE_CMD") {
+        Ok(cmd) if title == "launchdeck-spike" => add_tab(&nb, dir, &["bash", "-c", &cmd], "cmd"),
+        _ => add_tab(&nb, dir, &[&shell()], "shell"),
+    }
     if title == "launchdeck-spike" {
         let claude = std::env::var("SPIKE_NO_CLAUDE").is_err();
         let argv: Vec<String> = if claude { vec!["claude".into()] } else { vec![shell()] };
@@ -134,6 +227,7 @@ fn main() -> glib::ExitCode {
         .flags(gio::ApplicationFlags::NON_UNIQUE)
         .build();
     app.connect_activate(move |app| {
+        apply_css();
         open_window(app, &dir, "launchdeck-spike");
         if std::env::var("SPIKE_AUTOPOP").is_ok() {
             let (app, dir) = (app.clone(), dir.clone());
