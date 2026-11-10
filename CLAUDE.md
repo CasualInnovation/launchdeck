@@ -3,13 +3,16 @@
 Follows the global human-in-the-loop workflow in `~/.claude/CLAUDE.md` (spec → architecture → tasks → implement → verify → ship, gate at each phase).
 
 ## Status
-Phase: 1 (Spec) and 2 (Architecture) approved 2026-11-10; 3 (Tasks) drafted, awaiting approval. Update this line as phases complete.
+Phase: 1 (Spec), 2 (Architecture) and 3 (Tasks) approved 2026-11-10; now in 4 (Implement), working through `docs/tasks/` in order. Update this line as phases complete.
 
 ## Docs
 - `docs/vision.md`, `docs/architecture.md`, `docs/decisions/`, `docs/tasks/`
 
 ## Commands
-- (fill in)
+- Toolchain: `mise install` (Rust pinned in `mise.toml`). System packages: `gtk4`, `vte4`, `webkitgtk-6.0` (installed with pacman by the human).
+- Build: `cargo build --workspace`  - Run: `cargo run -p app` (binary `launchdeck`)  - Test: `cargo test --workspace`
+- Check it is native Wayland: `hyprctl clients -j` (window class `dev.launchdeck.Launchdeck`, `xwayland: false`)
+- Note: `vte4`/`webkit6` need `gtk4`'s `v4_10`+ feature; the workspace enables `v4_20`.
 
 ## Conventions
 - Tests live in `tests/`. Every task adds or updates tests.
