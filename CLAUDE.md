@@ -14,7 +14,10 @@ Phase: 1 (Spec) approved 2026-11-10; next: 2 (Architecture). Update this line as
 ## Conventions
 - Tests live in `tests/`. Every task adds or updates tests.
 
-## Tasks and branches
+## Branch override (this project, set by the human 2026-11-10)
+Supersedes the task-branch rules below and in the global workflow: agents commit directly to `develop` and do not create new branches or worktrees. History is tracked through commits on `develop`. Never commit or push to `main`; the human opens PRs `develop` → `main` at major milestones. Everything else in the workflow (phases, gates, no push without asking) still applies.
+
+## Tasks and branches (superseded by the override above)
 - Task files: `docs/tasks/T-NN-slug.md` (`T-01`, `T-02`, …), with `status: todo|doing|done` and `depends:` in the frontmatter. Do tasks in dependency order; don't start one whose dependencies aren't merged.
 - One task = one branch = one PR: `task/T-NN-slug`, named exactly after the task file. Start with `git switch main && git pull --ff-only && git switch -c task/T-NN-slug` (or `/task T-NN`, which uses a worktree).
 - Never reuse a branch name that already has a merged PR, and never put several tasks' commits on one branch. If the work belongs to another task, stop and switch/create that branch first.
