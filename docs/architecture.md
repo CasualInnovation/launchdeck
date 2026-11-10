@@ -12,7 +12,7 @@ Chosen from three options (GTK4+VTE, Iced+alacritty_terminal, GPUI+alacritty_ter
 
 ```
 launchdeck (workspace)
-├── crates/core      toolkit-free: projects, pins, active list, session launch spec, persistence
+├── crates/core      (package `launchdeck-core`, `core` clashes with std) toolkit-free: projects, pins, active list, session launch spec, persistence
 ├── crates/markdown  toolkit-free: comrak → themed, sanitised HTML document (GitHub CSS, syntax-highlighted code, mermaid fences)
 ├── assets/          vendored, no CDN: github-markdown-css, mermaid.js
 └── crates/app       GTK4 shell: windows, sidebar, tab bar, VTE terminals, WebKitGTK markdown view, CSS theme

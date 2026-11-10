@@ -1,8 +1,13 @@
 [package]
-name = "core"
+name = "launchdeck-core"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "1.2"
+
+[dev-dependencies]
+tempfile = "3"
