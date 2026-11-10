@@ -3,7 +3,7 @@
 Follows the global human-in-the-loop workflow in `~/.claude/CLAUDE.md` (spec → architecture → tasks → implement → verify → ship, gate at each phase).
 
 ## Status
-Phase: 1 (Spec). Update this line as phases complete.
+Phase: 1 (Spec) approved 2026-11-10; next: 2 (Architecture). Update this line as phases complete.
 
 ## Docs
 - `docs/vision.md`, `docs/architecture.md`, `docs/decisions/`, `docs/tasks/`
