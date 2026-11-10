@@ -1,5 +1,5 @@
 ---
-status: doing
+status: done
 depends: []
 ---
 # T-01 - Toolchain and workspace

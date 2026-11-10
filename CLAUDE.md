@@ -18,7 +18,19 @@ Phase: 1 (Spec), 2 (Architecture) and 3 (Tasks) approved 2026-11-10; now in 4 (I
 - Tests live in `tests/`. Every task adds or updates tests.
 
 ## Branch override (this project, set by the human 2026-11-10)
-Supersedes the task-branch rules below and in the global workflow: agents commit directly to `develop` and do not create new branches or worktrees. History is tracked through commits on `develop`. Never commit or push to `main`; the human opens PRs `develop` → `main` at major milestones. Everything else in the workflow (phases, gates, no push without asking) still applies.
+Supersedes the task-branch rules below and in the global workflow: agents commit directly to `develop` and do not create new branches or worktrees. History is tracked through commits on `develop`. Never commit or push to `main`; the human opens PRs `develop` → `main` at major milestones. No push without asking.
+
+## Approval override (this project, set by the human 2026-11-10)
+Supersedes the per-phase and per-task gates in the global workflow. The agent proceeds through `docs/tasks/` in dependency order, marks a task `done` itself once its acceptance criteria are met and verified (evidence in the commit message or `docs/findings.md`), commits to `develop`, and reports briefly. It does not stop for approval between tasks or phases.
+
+**Stop and ask the human only for major decisions:**
+- Changing the vision (scope, non-goals, success criteria) or the stage.
+- Reversing or adding an architecture-level decision (an ADR): toolkit, terminal engine, webview vs native rendering, language, session model. This includes a spike result that overturns an ADR.
+- Anything needing `sudo`, system package changes, or other changes outside the project directory.
+- Outward-facing or hard-to-reverse actions: pushing, PRs, publishing, deleting data, anything touching `main`.
+- Checks that need the human's judgement, such as how the terminal feels or how the UI looks, and the keep / rewrite / drop decision in T-14.
+
+Everything else (implementation choices, crate selection within the architecture, task ordering fixes, doc updates, small scope clarifications inside a task) is the agent's call: pick a sensible default, record it in the docs in the same commit, and mention it in the report. If a task file needs changing, change it and say so. The rules about secrets, `Permission denied` being a policy block, and faithful reporting of failures still apply.
 
 ## Tasks and branches (superseded by the override above)
 - Task files: `docs/tasks/T-NN-slug.md` (`T-01`, `T-02`, …), with `status: todo|doing|done` and `depends:` in the frontmatter. Do tasks in dependency order; don't start one whose dependencies aren't merged.
