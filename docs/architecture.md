@@ -4,7 +4,7 @@ Stage: Prototype. Status: **approved** (2026-11-10). Implements `docs/vision.md`
 
 ## Summary
 
-A native Rust desktop app for Linux/Wayland/Hyprland. GTK4 (gtk4-rs) provides the windows and layout, the VTE widget (vte4) provides the terminal, and a toolkit-free core crate holds projects, pins and state. Markdown read-mode is the one place a webview is used (WebKitGTK, ADR 0003): comrak renders GFM to HTML, styled with GitHub CSS, with Mermaid drawn by a bundled mermaid.js. Everything else (sidebar, tabs, terminal, headers) is native GTK. Python is not used.
+A native Rust desktop app for Linux/Wayland/Hyprland. GTK4 (gtk4-rs) provides the windows and layout, the VTE widget (vte4) provides the terminal, and a toolkit-free core crate holds projects, pins and state. Markdown read-mode is the one place a webview is used (WebKitGTK, ADR 0003): comrak renders GFM to HTML (spike-verified, see `docs/findings.md`), styled with GitHub CSS, with Mermaid drawn by a bundled mermaid.js. Everything else (sidebar, tabs, terminal, headers) is native GTK. Python is not used.
 
 Chosen from three options (GTK4+VTE, Iced+alacritty_terminal, GPUI+alacritty_terminal). See ADR 0001. Reasoning: the biggest fail condition in the vision is a terminal worse than the user's own, and VTE is the only option that is already a complete terminal. The toolkit-free core keeps a later move to a custom GPU renderer open.
 
@@ -21,7 +21,7 @@ launchdeck (workspace)
 | Component | Responsibility | Depends on |
 |---|---|---|
 | `core` | `Project`, `Pin`, `Workspace` (ordered pins + active projects), load/save state, build the command for a terminal (`claude`, `claude --resume`, shell) | serde, toml, XDG dirs |
-| `markdown` | Parse GFM to HTML; highlight code with syntect (classes, no JS); mark mermaid fences; sanitise; resolve relative links/images against the file's directory | comrak, syntect, ammonia |
+| `markdown` | Parse GFM to HTML (raw HTML dropped, not sanitised); highlight code with syntect (no JS); mark mermaid fences; resolve relative links/images against the file's directory | comrak, syntect |
 | `app` | All GTK code. Implements the `TerminalView` and `RenderedDoc` seams; hosts the WebKitGTK view for read-mode and applies the content security policy | gtk4, vte4, webkit6, notify, the crates above |
 
 ### Seams (so the shell can be replaced)
@@ -66,7 +66,7 @@ launchdeck (workspace)
 | Key-to-pixel in terminal | within 5 ms of the user's current terminal; absolute < 25 ms |
 | Project switch | < 50 ms (widget swap, no respawn) |
 | Open markdown | < 150 ms for 500 lines with the view warm; first view created lazily, < 500 ms; mermaid diagrams < 200 ms each; never blocks the UI thread |
-| Memory | native app < 100 MB RSS; < 40 MB per extra terminal (scrollback capped, default 10,000 lines); WebKit processes counted separately, target < 150 MB, measured in the spike |
+| Memory (revised after T-02 and T-03, PSS) | native app < 150 MB with the default GTK renderer; < 40 MB per extra terminal (scrollback capped, default 10,000 lines); WebKit processes <= 200 MB while a text document is open, <= 450 MB after Mermaid has run, 0 when no markdown view is open (views share one web process and are destroyed when unused) |
 | Idle CPU | < 1% with 5 projects loaded |
 | Scrolling a long document | < 16 ms frame time |
 
@@ -81,7 +81,7 @@ Biggest risks, in order: (1) VTE latency/feel versus the user's terminal; (2) We
 ## Dependencies and toolchain
 
 - Rust 1.92+ pinned in `mise.toml`. System packages from Arch: `gtk4`, `vte4` (the C library for the `vte4` crate), `webkitgtk-6.0`, `libadwaita` only if needed.
-- Crates: gtk4, vte4, webkit6, comrak, syntect, ammonia, notify, serde, toml, directories. Vendored assets: github-markdown-css (MIT), mermaid.js (MIT). Licences: GTK/VTE/WebKitGTK LGPL, bindings MIT, comrak BSD-2. Verify each crate, version and licence in the first task.
+- Crates: gtk4, vte4, webkit6, comrak, syntect, notify, serde, toml, directories. Vendored assets: github-markdown-css (MIT), mermaid.js (MIT). Licences: GTK/VTE/WebKitGTK LGPL, bindings MIT, comrak BSD-2. Verify each crate, version and licence in the first task.
 - Python: none. Allowed later for tooling only.
 
 ## Theming

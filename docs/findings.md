@@ -2,6 +2,45 @@
 
 Evidence and learnings recorded as the prototype progresses. Newest first within each section.
 
+## T-03: markdown and Mermaid in WebKitGTK (2026-11-10)
+
+Spike: `spikes/markdown` (release). comrak 0.59 (GFM extensions, syntect highlighting, alerts) -> HTML -> `webkit6` view, vendored `assets/github-markdown.css` 5.9.0 and `assets/mermaid.min.js` 12.3.0 (5.5 MB, loaded only for documents that contain a mermaid fence), CSP meta tag, nonce for the one inline script. Run: `cargo run --release -p spike-markdown -- [--bench] [--views N] [--shot out.png] file.md...` (`SPIKE_RELATED=1` makes extra views share the first view's web process).
+
+Rendering (screenshot checked): all six Mermaid types (flowchart, sequence, state, ER, gantt, class) render with the dark theme; the malformed diagram shows mermaid's error graphic with the parse message (not the source text); tables, task lists, strikethrough, inline and fenced code with highlighting, relative images and `> [!NOTE]` alerts render in GitHub style. Not verified: side-by-side against github.com, which the human can judge by running the spike.
+
+Lock-down (tested against a local logging server on 127.0.0.1:8765): 0 requests received. Raw `<script>` and raw `<img>` in the markdown are dropped by comrak (raw HTML off); a markdown image pointing at the server was blocked by the CSP; the `javascript:` link was neutralised by comrak and blocked by the policy handler. Clicking (virtual mouse): an `http://` link is routed to the default browser, a link to another `.md` file is routed to "open as tab", neither navigates inside the view.
+
+Timings (release, Hyprland):
+
+| Metric | Budget | Result |
+|---|---|---|
+| Create first WebView | first view < 500 ms | 41-75 ms |
+| First page load to ready (cold) | | 187-197 ms |
+| Open a document, view already warm | < 150 ms for 500 lines | 5-31 ms (comrak + syntect 1-6 ms), incl. a 773-line file at 18 ms |
+| Page with 6 Mermaid diagrams, first time | < 200 ms per diagram | 449-597 ms total (mermaid run 300-312 ms, about 50 ms per diagram, plus loading the 5.5 MB script) |
+| Same page again | | 229 ms (mermaid run 188 ms) |
+
+Memory (PSS, proportional share, summed over the app and its WebKit child processes):
+
+| Case | App | WebKitWebProcess | WebKitNetworkProcess | Total |
+|---|---|---|---|---|
+| 1 view, plain markdown | 131 MB | 126 MB | 48 MB | 307 MB |
+| 1 view, after rendering mermaid | 120 MB | 300-372 MB | 53 MB | 475-553 MB |
+| 3 views, separate processes (default) | 137 MB | 3 x 89-145 MB | 44 MB | 566 MB |
+| 3 views sharing a process (`related-view`) | 132 MB | 146 MB | 47 MB | 327 MB |
+
+Verdict against the T-03 criteria:
+- Looks close to GitHub, all six diagram types render, malformed diagram handled, network blocked, links routed: pass.
+- Time budgets: pass.
+- Memory: **miss.** The WebKit processes cost about 175 MB PSS idle and 350-420 MB once mermaid.js has run, against a target of < 150 MB. Plain markdown alone is 175 MB because of the web and network processes, so the cost is not mermaid-specific.
+- Mitigations measured or planned: views must share one web process (`related-view`: 2 extra views cost +20 MB instead of +260 MB); create the view lazily and destroy it when no markdown tab or pop-out is open, so there is no cost while the user is only in terminals (to be measured in T-08); load mermaid.js only for documents that contain diagrams (already done).
+- Recommendation: keep the scoped webview (ADR 0003 stands) with those mitigations, and revise the budget to "WebKit <= 200 MB while a text document is open, <= 450 MB after Mermaid, 0 when no document is open". If that is not acceptable for the long-term performance goal, the native-widget pipeline is the documented fallback (ADR 0003, Alternative 2).
+
+Decisions taken in the spike (agent's call, within the architecture):
+- Raw HTML inside markdown is dropped (comrak `unsafe_` off) instead of sanitised with `ammonia`; that keeps the crate list smaller and is safe by default. GitHub allows a subset of raw HTML; add `ammonia` later only if the user needs it.
+- Code highlighting uses syntect inline styles for now; class-based output plus a theme stylesheet is a T-05 option.
+- Colour theme variables for the page come from T-12; the spike hard-codes a dark page.
+
 ## T-02: VTE terminal spike (2026-11-10, measurements by the agent; feel check pending the human)
 
 Spike: `spikes/terminal` (release build). Two `vte4::Terminal` tabs spawning `$SHELL` with `TERM=xterm-256color`, `COLORTERM=truecolor`, scrollback 10,000, Ctrl+Shift+T new tab, Ctrl+Shift+N pop-out window, Ctrl+Shift+C/V copy/paste, Ctrl+Shift+M prints RSS. Run: `cargo run --release -p spike-terminal [dir]` (add `SPIKE_NO_CLAUDE=1` to use a shell instead of `claude` in tab 2).

@@ -1,6 +1,6 @@
 # 0004 Mermaid rendering
 
-Status: proposed (2026-11-10), revised the same day after ADR 0003 allowed a scoped webview
+Status: accepted (2026-11-10, T-03 spike): all six diagram types rendered, about 50 ms per diagram; the 5.5 MB mermaid.js raises web-process memory by 175-250 MB once loaded
 
 ## Context
 Mermaid diagrams must render in read-mode and not block the UI. With a webview available for markdown (ADR 0003), the reference implementation, `mermaid.js`, can run directly in it.
