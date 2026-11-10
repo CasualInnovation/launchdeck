@@ -66,7 +66,7 @@ One primary user: the author, on Omarchy (Arch, Hyprland, Wayland), working in `
 - A full IDE or code editor: no LSP, debugger, plugin system or heavy editing.
 - A full git client, in this prototype.
 - A cleanup tool for inactive projects (possible later).
-- A web-first stack (Electron, Tauri webview, or a browser UI). See Constraints.
+- A web-first stack (Electron, Tauri, or a browser UI) for the app itself. A webview only for the markdown preview is allowed. See Constraints.
 - A custom chat UI for Claude Code. The terminal remains the chat surface.
 - Replacing Hyprland's tiling with an in-app window manager.
 - Multi-user, hosted mode, accounts, sync or telemetry.
@@ -88,14 +88,14 @@ One primary user: the author, on Omarchy (Arch, Hyprland, Wayland), working in `
 - **Platform:** Omarchy / Arch Linux, Hyprland, Wayland (native, not XWayland, where possible).
 - **Hardware/budget:** a personal machine only. No budget, no cloud services, no special hardware.
 - **Toolchain:** pinned via `mise.toml`, minimal dependencies, simple and boring tech.
-- **Language and stack:** **Rust is the main language**, with Python only where it is needed. **No web-first stack**: no Electron, no Tauri or other webview as the app's UI foundation. This is intended to become a real application with strong performance and speed requirements later (startup, input latency, rendering, memory), so the prototype's foundation must be able to meet them. The specific native toolkit and terminal widget are decided in Architecture with ADRs.
+- **Language and stack:** **Rust is the main language**, with Python only where it is needed. **No web-first stack**: no Electron, no Tauri or other webview as the app's UI foundation. The one exception, allowed by the human on 2026-11-10: a webview scoped to the markdown preview (read-mode) only, if it makes rendering GitHub-style markdown and Mermaid easier. The sidebar, tabs, terminal and windows stay native. This is intended to become a real application with strong performance and speed requirements later (startup, input latency, rendering, memory), so the prototype's foundation must be able to meet them. The specific native toolkit and terminal widget are decided in Architecture with ADRs.
 - **Look and feel:** inspired by Launchpad (https://walrusquant.github.io/launchpad/): compact, dark, terminal-first, using Omarchy's theme and fonts where practical. It must not copy Launchpad's branding. It is a visual reference only: it is a Tauri/webview app, so it is not a code base to fork.
 - **Privacy:** local only. Never read or transmit `.env` files or secrets.
 
 ## Open questions (for Architecture)
 
 - Native Rust toolkit and terminal widget: which gives the best terminal latency and rendering on Wayland? Candidates include GTK4 with VTE, Iced, egui, Slint or a custom GPU renderer, each with a terminal-emulation crate such as `alacritty_terminal`.
-- GitHub-style markdown and Mermaid without a webview is the biggest technical risk. Options include a Rust markdown renderer plus a native Mermaid renderer (or a sidecar that renders diagrams to SVG), and a small embedded renderer used only for read-mode. This needs a spike early.
+- GitHub-style markdown and Mermaid: resolved in Architecture (ADR 0003/0004) by a webview scoped to read-mode. The remaining risk is its memory and startup cost, which needs an early spike.
 - Do sessions survive the app closing (e.g. backed by tmux), or is that a later concern? Unload itself does not affect sessions.
 - What are the initial performance budgets (startup time, keystroke-to-pixel latency, memory per project) that should be measured from the prototype onwards?
 - How to list and resume Claude Code sessions: shell out to `claude --resume`, or read the session store?

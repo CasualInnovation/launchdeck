@@ -1,18 +1,19 @@
 # 0004 Mermaid rendering
 
-Status: proposed (2026-11-10), to be confirmed by the spike
+Status: proposed (2026-11-10), revised the same day after ADR 0003 allowed a scoped webview
 
 ## Context
-Mermaid diagrams must render in read-mode without a webview and without blocking the UI. The reference tool, `mermaid-cli`, needs Node and headless Chromium.
+Mermaid diagrams must render in read-mode and not block the UI. With a webview available for markdown (ADR 0003), the reference implementation, `mermaid.js`, can run directly in it.
 
 ## Options considered
-- **`mermaid-rs-renderer` (mmdr), in-process.** Pure Rust, MIT, claims 23 diagram types and large speed-ups over mermaid-cli. README says "active early development", output may differ from mermaid-cli, no releases. Text becomes glyph outlines (not selectable).
-- **`merman` / other Rust crates.** Possibly more complete, not evaluated.
-- **Sidecar `mmdc`.** Highest fidelity, but a web stack, slow and heavy.
+- **Bundled `mermaid.js` in the markdown webview.** Reference fidelity, all diagram types, no extra process or toolchain. Needs JavaScript enabled in the view, limited by a strict CSP to the vendored script.
+- **`mermaid-rs-renderer` (pure Rust, SVG).** Fast and web-free, but "active early development", output may differ from mermaid-cli, and it would still need an SVG display path. Only relevant if the webview is dropped.
+- **Sidecar `mmdc`.** Needs Node and headless Chromium. Not needed when a webview exists.
 
 ## Decision
-Use mmdr as a library in `crates/mermaid`: mermaid source → SVG → rasterised with resvg → texture. Render off the UI thread and cache by content hash. On failure, show the source block with an error note; never crash. Keep the crate behind a small interface so the engine can change.
+Run vendored `mermaid.js` inside the WebKitGTK view, initialised with the app's theme colours. A malformed diagram shows its source with the error message instead of failing the page.
 
 ## Consequences
-- Pass criteria in `docs/architecture.md` (5 of 6 diagram types legible, < 100 ms warm) decide whether this stands. If not, evaluate `merman`, and allow an optional `mmdc` sidecar if installed.
-- Diagrams are images: themed colours need to be passed in, and diagram text is not selectable.
+- The separate `mermaid` crate is dropped from the workspace.
+- Diagram rendering time is part of the spike measurements.
+- If the webview is removed later (ADR 0003 fallback), reopen this decision and evaluate mmdr or `merman`.

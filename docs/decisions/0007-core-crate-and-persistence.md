@@ -11,7 +11,7 @@ The toolkit may be replaced later, and the app must restore pins, active project
 - SQLite for state: more than a handful of pins and paths needs.
 
 ## Decision
-A Cargo workspace with `core`, `markdown`, `mermaid` and `app`. `core` owns `Project`, `Pin`, `Workspace` and (de)serialisation. State is a TOML file at `$XDG_STATE_HOME/launchdeck/state.toml` (fallback `~/.local/state/launchdeck/`), written on change, atomically. Config (theme overrides, `$EDITOR` handling) is separate, in `$XDG_CONFIG_HOME/launchdeck/config.toml`. The app never reads `.env` files or secrets. Rust only; Python is allowed later for tooling, not the app.
+A Cargo workspace with `core`, `markdown` and `app`. `core` owns `Project`, `Pin`, `Workspace` and (de)serialisation. State is a TOML file at `$XDG_STATE_HOME/launchdeck/state.toml` (fallback `~/.local/state/launchdeck/`), written on change, atomically. Config (theme overrides, `$EDITOR` handling) is separate, in `$XDG_CONFIG_HOME/launchdeck/config.toml`. The app never reads `.env` files or secrets. Rust only; Python is allowed later for tooling, not the app.
 
 ## Consequences
 - `core` and `markdown` are unit-testable without a display.

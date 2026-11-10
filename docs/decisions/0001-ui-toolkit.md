@@ -17,5 +17,5 @@ GTK4 via gtk4-rs, with `core` and `markdown` kept toolkit-free behind the `Termi
 ## Consequences
 - Fastest route to testing the hypothesis; the terminal is credible from day one.
 - Performance ceiling is bounded by GTK/VTE rendering. If budgets cannot be met, the shell and terminal are rewritten (option B) while `core` and `markdown` carry over.
-- Depends on Arch system packages (gtk4, vte) in addition to crates.
+- Depends on Arch system packages (gtk4, vte, webkitgtk-6.0) in addition to crates. WebKitGTK is used only for markdown read-mode (ADR 0003); GTK4 also makes the WebKit view easy to embed, which Iced and GPUI do not.
 - GTK CSS is used to approximate the Launchpad look.
