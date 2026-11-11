@@ -18,6 +18,7 @@ Phase: 1 (Spec), 2 (Architecture) and 3 (Tasks) approved 2026-11-10; now in 4 (I
 - Ctrl+Alt+Up / Ctrl+Alt+Down: previous / next project (wraps). Ctrl+Alt+1..9: project N.
 - Ctrl+Alt+N: add a project (fuzzy list of `~/Projects`, or Browse); Ctrl+Alt+M: pin a markdown file; Delete in the sidebar unloads the focused project or unpins the focused file (the buttons on each row do the same). `launchdeck <folder|file.md>...` adds projects and pins from the command line.
 - Ctrl+Alt+B: move focus between the sidebar and the viewport. In the sidebar: arrow keys, Enter goes into the project.
+- Ctrl+Alt+O: quick-open a file in the current project (fuzzy). In the project tree: Right/Left expand/collapse, Enter opens (markdown in read-mode, other files in $EDITOR), `p` pins a markdown file, Delete unloads the selected project, right-click for a menu.
 - Ctrl+Alt+F: focus the pinned files (arrows, Enter opens the document in a read-mode tab). Ctrl+Alt+T: terminal tab. Ctrl+Alt+E: edit the current document in $EDITOR. Ctrl+Alt+Left/Right: previous/next tab. Ctrl+Shift+T: new shell tab, Ctrl+Shift+W: close tab, Ctrl+Shift+C/V: copy/paste.
 - Test hooks: `LAUNCHDECK_TERMINAL_CMD='cmd'` runs a command instead of Claude Code in each project terminal; `LAUNCHDECK_TIMING=1` prints project switch times.
 - State is `$XDG_STATE_HOME/launchdeck/state.toml`; set `XDG_STATE_HOME` to a temp dir to test without touching the real one. Pause: `pkill -x launchdeck` (not `pkill -f`).

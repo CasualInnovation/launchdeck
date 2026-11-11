@@ -2,6 +2,7 @@ mod dialogs;
 mod markdown_view;
 mod project;
 mod terminal;
+mod tree;
 mod theme;
 mod ui;
 

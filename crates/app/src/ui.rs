@@ -15,6 +15,7 @@ use launchdeck_core::{Opened, WindowState, Workspace};
 
 use crate::dialogs::{self, Candidate, CandidateState};
 use crate::project::ProjectView;
+use crate::tree::{self, parent_display, ProjectTree};
 
 const DEFAULT_SIZE: (i32, i32) = (1200, 800);
 const SIDEBAR_WIDTH: i32 = 280;
@@ -24,7 +25,7 @@ struct App {
     window: ApplicationWindow,
     ws: RefCell<Workspace>,
     pins_list: ListBox,
-    projects_list: ListBox,
+    tree: Rc<ProjectTree>,
     header: Label,
     stack: Stack,
     /// One view per active project, kept alive while the project stays active so switching
@@ -55,7 +56,7 @@ pub fn build(app: &Application, args: &[String]) {
     let (w, h) = ws.window.map_or(DEFAULT_SIZE, |s| (s.width, s.height));
 
     let pins_list = new_list();
-    let projects_list = new_list();
+    let tree_holder = ScrolledWindow::new();
     let header = Label::builder().xalign(0.0).use_markup(true).build();
     let stack = Stack::new();
     stack.set_hexpand(true);
@@ -67,7 +68,7 @@ pub fn build(app: &Application, args: &[String]) {
     sidebar.append(&section_title("PINNED FILES", &pin_button));
     sidebar.append(&scrolled(&pins_list, 120));
     sidebar.append(&section_title("PROJECTS", &add_button));
-    sidebar.append(&scrolled(&projects_list, 200));
+    sidebar.append(&tree_scroller(&tree_holder));
     sidebar.set_width_request(SIDEBAR_WIDTH);
 
     let main = GBox::new(Orientation::Vertical, 0);
@@ -93,18 +94,55 @@ pub fn build(app: &Application, args: &[String]) {
         .child(&paned)
         .build();
 
-    let me = Rc::new(App {
-        window: window.clone(),
-        ws: RefCell::new(ws),
-        pins_list,
-        projects_list,
-        header,
-        stack,
-        views: RefCell::new(HashMap::new()),
-        parked: RefCell::new(HashMap::new()),
-        unload_positions: RefCell::new(HashMap::new()),
-        syncing: Cell::new(false),
-        timing: std::env::var_os("LAUNCHDECK_TIMING").is_some(),
+    let me = Rc::new_cyclic(|weak: &std::rc::Weak<App>| {
+        // the tree reports clicks and keys through these; they reach the App through a weak handle
+        let (w1, w2, w3, w4, w5, w6) = (weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone());
+        let tree = ProjectTree::new(tree::Callbacks {
+            select_project: Box::new(move |p| {
+                if let Some(me) = w1.upgrade() {
+                    me.select_project(&p, false);
+                }
+            }),
+            enter_project: Box::new(move |p| {
+                if let Some(me) = w2.upgrade() {
+                    me.select_project(&p, true);
+                }
+            }),
+            open_file: Box::new(move |root, file| {
+                if let Some(me) = w3.upgrade() {
+                    me.open_file(&root, &file);
+                }
+            }),
+            edit_file: Box::new(move |root, file| {
+                if let Some(me) = w4.upgrade() {
+                    me.edit_file(&root, &file);
+                }
+            }),
+            pin_file: Box::new(move |file| {
+                if let Some(me) = w5.upgrade() {
+                    me.pin(&file);
+                }
+            }),
+            unload_project: Box::new(move |p| {
+                if let Some(me) = w6.upgrade() {
+                    me.unload(&p);
+                }
+            }),
+        });
+        tree_holder.set_child(Some(tree.widget()));
+        App {
+            window: window.clone(),
+            ws: RefCell::new(ws),
+            pins_list,
+            tree,
+            header,
+            stack,
+            views: RefCell::new(HashMap::new()),
+            parked: RefCell::new(HashMap::new()),
+            unload_positions: RefCell::new(HashMap::new()),
+            syncing: Cell::new(false),
+            timing: std::env::var_os("LAUNCHDECK_TIMING").is_some(),
+        }
     });
     {
         let weak = Rc::downgrade(&me);
@@ -150,19 +188,8 @@ impl App {
                     }
                 }));
             }
-            clear(&self.projects_list);
-            if ws.projects().is_empty() {
-                self.projects_list.append(&hint_row("No active projects"));
-            }
-            for project in ws.projects() {
-                let missing = !project.path.is_dir();
-                let (weak, path) = (Rc::downgrade(self), project.path.clone());
-                self.projects_list.append(&item_row(&project.name(), &parent_display(&project.path), missing, "Unload (keeps its terminals running)", move || {
-                    if let Some(me) = weak.upgrade() {
-                        me.unload(&path);
-                    }
-                }));
-            }
+            let paths: Vec<PathBuf> = ws.projects().iter().map(|p| p.path.clone()).collect();
+            self.tree.set_projects(&paths);
 
             let mut views = self.views.borrow_mut();
             // unloaded projects leave the window but keep running (parked)
@@ -204,10 +231,7 @@ impl App {
                     view.ensure_started();
                 }
                 self.stack.set_visible_child_name(&path.to_string_lossy());
-                let idx = self.ws.borrow().projects().iter().position(|p| &p.path == path);
-                if let Some(i) = idx {
-                    self.projects_list.select_row(self.projects_list.row_at_index(i as i32).as_ref());
-                }
+                self.tree.select_project(path);
             }
             None => self.stack.set_visible_child_name(EMPTY_PAGE),
         }
@@ -230,27 +254,6 @@ impl App {
     }
 
     fn connect_signals(self: &Rc<Self>) {
-        let me = self.clone();
-        self.projects_list.connect_row_selected(move |_, row| {
-            let Some(row) = row else { return };
-            if me.syncing.get() {
-                return;
-            }
-            let path = me.ws.borrow().projects().get(row.index() as usize).map(|p| p.path.clone());
-            if let Some(path) = path {
-                me.select_project(&path, false);
-            }
-        });
-
-        // Enter or double-click on a project: go into it.
-        let me = self.clone();
-        self.projects_list.connect_row_activated(move |_, row| {
-            let path = me.ws.borrow().projects().get(row.index() as usize).map(|p| p.path.clone());
-            if let Some(path) = path {
-                me.select_project(&path, true);
-            }
-        });
-
         let me = self.clone();
         self.pins_list.connect_row_activated(move |_, row| {
             let pin = me.ws.borrow().pins().get(row.index() as usize).map(|p| p.path.clone());
@@ -282,7 +285,7 @@ impl App {
     }
 
     /// Keys (see CLAUDE.md): Ctrl+Alt+Up/Down project, Ctrl+Alt+1..9 project N, Ctrl+Alt+T
-    /// terminal tab, Ctrl+Alt+E edit the current document in $EDITOR, Ctrl+Alt+F pinned files, Ctrl+Alt+Left/Right previous/next tab, Ctrl+Alt+B sidebar focus;
+    /// terminal tab, Ctrl+Alt+E edit the current document in $EDITOR, Ctrl+Alt+F pinned files, Ctrl+Alt+O quick-open, Ctrl+Alt+Left/Right previous/next tab, Ctrl+Alt+B sidebar focus;
     /// Ctrl+Shift+T new shell tab, Ctrl+Shift+W close tab, Ctrl+Shift+C/V copy/paste.
     fn on_key(self: &Rc<Self>, key: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
         let ctrl_alt = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK;
@@ -292,12 +295,9 @@ impl App {
         }
         if state.is_empty() && matches!(key, gdk::Key::Delete | gdk::Key::BackSpace) {
             // in the sidebar lists, Delete unloads a project or unpins a file
-            if let Some(i) = Self::focused_row(&self.projects_list) {
-                let path = self.ws.borrow().projects().get(i).map(|p| p.path.clone());
-                if let Some(path) = path {
-                    self.unload(&path);
-                    return glib::Propagation::Stop;
-                }
+            if let Some(path) = self.tree.focused_project() {
+                self.unload(&path);
+                return glib::Propagation::Stop;
             }
             if let Some(i) = Self::focused_row(&self.pins_list) {
                 let path = self.ws.borrow().pins().get(i).map(|p| p.path.clone());
@@ -377,6 +377,7 @@ impl App {
                 }
             }
             gdk::Key::n => self.ask_add_project(),
+            gdk::Key::o => self.quick_open(),
             gdk::Key::m => self.ask_pin_file(),
             gdk::Key::f => {
                 // focus the pinned files (not Ctrl+Alt+P: fcitx5 uses it to toggle preedit); arrow keys move, Enter opens the file
@@ -386,17 +387,70 @@ impl App {
                 }
             }
             gdk::Key::b => {
-                if self.projects_list.has_focus() || self.pins_list.has_focus() || self.projects_list.focus_child().is_some() || self.pins_list.focus_child().is_some() {
+                if self.tree.has_focus() || self.pins_list.has_focus() || self.pins_list.focus_child().is_some() {
                     self.focus_viewport();
-                } else if let Some(row) = self.projects_list.selected_row() {
-                    row.grab_focus();
                 } else {
-                    self.projects_list.grab_focus();
+                    self.tree.focus();
                 }
             }
             _ => return glib::Propagation::Proceed,
         }
         glib::Propagation::Stop
+    }
+
+    /// Open a file from the project tree or quick-open: markdown in read-mode, anything else in
+    /// `$EDITOR`, always in the tab bar of the project it belongs to.
+    fn open_file(self: &Rc<Self>, root: &Path, file: &Path) {
+        self.select_project(root, false);
+        let Some(view) = self.views.borrow().get(root).cloned() else { return };
+        let is_md = file.extension().is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"));
+        if is_md {
+            view.open_document(file);
+        } else {
+            view.edit_file(file);
+        }
+    }
+
+    fn edit_file(self: &Rc<Self>, root: &Path, file: &Path) {
+        self.select_project(root, false);
+        if let Some(view) = self.views.borrow().get(root).cloned() {
+            view.edit_file(file);
+        }
+    }
+
+    /// Fuzzy file search in the current project. The index is built off the main thread, so the
+    /// window opens at once and fills in when the walk is done.
+    fn quick_open(self: &Rc<Self>) {
+        let Some(root) = self.ws.borrow().selected().map(|p| p.path.clone()) else { return };
+        let me = Rc::downgrade(self);
+        let open_root = root.clone();
+        let picker = dialogs::Picker::open(&self.window, &format!("Open file in {}", file_name(&root)), "Type to find a file…", move |file| {
+            if let Some(me) = me.upgrade() {
+                me.open_file(&open_root, &file);
+            }
+        });
+        picker.set_status("Indexing…");
+        let walk_root = root.clone();
+        glib::spawn_future_local(async move {
+            let started = Instant::now();
+            let files = gtk4::gio::spawn_blocking(move || launchdeck_core::list_project_files(&walk_root, 200_000)).await.unwrap_or_default();
+            let items = files
+                .into_iter()
+                .map(|rel| {
+                    let note = rel.parent().map_or_else(String::new, |p| p.display().to_string());
+                    dialogs::PickerItem {
+                        label: rel.display().to_string(),
+                        note: if note.is_empty() { ".".into() } else { note },
+                        enabled: true,
+                        payload: root.join(&rel),
+                    }
+                })
+                .collect::<Vec<_>>();
+            if std::env::var_os("LAUNCHDECK_TIMING").is_some() {
+                eprintln!("quick-open index: {} files in {} ms", items.len(), started.elapsed().as_millis());
+            }
+            picker.set_items(items);
+        });
     }
 
     fn ask_add_project(self: &Rc<Self>) {
@@ -533,6 +587,12 @@ fn new_list() -> ListBox {
     list
 }
 
+fn tree_scroller(sw: &ScrolledWindow) -> ScrolledWindow {
+    sw.set_min_content_height(200);
+    sw.set_vexpand(true);
+    sw.clone()
+}
+
 fn scrolled(list: &ListBox, min_height: i32) -> ScrolledWindow {
     let sw = ScrolledWindow::new();
     sw.set_child(Some(list));
@@ -613,14 +673,4 @@ fn empty_page() -> Label {
 
 fn file_name(path: &Path) -> String {
     path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
-}
-
-/// Parent directory for display, with the home directory shortened to `~`.
-fn parent_display(path: &Path) -> String {
-    let parent = path.parent().unwrap_or(path);
-    match std::env::var_os("HOME").map(PathBuf::from).and_then(|h| parent.strip_prefix(&h).ok().map(Path::to_path_buf)) {
-        Some(rel) if rel.as_os_str().is_empty() => "~".into(),
-        Some(rel) => format!("~/{}", rel.display()),
-        None => parent.display().to_string(),
-    }
 }

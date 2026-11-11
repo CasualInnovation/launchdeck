@@ -2,6 +2,24 @@
 
 Evidence and learnings recorded as the prototype progresses. Newest first within each section.
 
+## T-10: project tree and quick-open (2026-11-11)
+
+Verified in the app (debug build) with two throwaway projects: `small` (nested folders, `.gitignore` with `*.log` and `build/`, plus `.git`, `node_modules`, `target`) and `big` (27,001 files: 30 folders of 400 files, one folder of 15,000 files, a README, a `node_modules`).
+- The tree: each active project is a row that expands lazily (Right or click on the arrow, Left collapses, Enter on a folder toggles). Folders come first, then files by name. `.git`, `node_modules`, `target`, `build/` (from `.gitignore`) and `debug.log` (`*.log`) do not appear; dotfiles such as `.gitignore` do.
+- Live updates: creating a file, deleting one and creating a `.log` in expanded folders updated the tree within 2 seconds; the new `.md` appeared, the deleted one went, the ignored `.log` stayed hidden, and no expanded folder collapsed.
+- Opening: Enter on `README.md` opened it in a read-mode tab of its project; Enter on `notes.txt` opened it with `$EDITOR` in an `edit notes.txt` tab. The selection stays on the file you opened (a bug where it jumped back to the project row was found and fixed).
+- Quick-open (Ctrl+Alt+O) in `big`: the index of 27,001 files was built in 44-46 ms off the main thread; typing `file39` filtered them in 84 ms (12 ms for the empty query) and showed `mod00/file39.rs` first (660 matches, best 300 shown); Enter opened it with `$EDITOR`.
+- Responsiveness: expanding the 15,000-file folder by clicking its arrow and switching projects three times right after it took 3.4-4.7 ms to the next frame each time while the folder was loading (rows are virtualised and the folder is read asynchronously).
+
+Design:
+- `launchdeck-core`: `ProjectIgnore` (root `.gitignore` and `.git/info/exclude` through the `ignore` crate, plus always-hidden `.git`, `node_modules`, `target`, `.direnv`, `__pycache__`) and `list_project_files` (honours nested `.gitignore` files, 200,000 entry cap); 4 tests including a 12,000-file index under 5 s (it takes about 0.1 s).
+- The tree uses GTK's `TreeListModel` and `ListView` with a `DirectoryList` per expanded folder (monitored, filtered by `ProjectIgnore`, sorted folders first). Limitation: the tree applies only the root `.gitignore`; nested `.gitignore` files are honoured by quick-open but not by the tree.
+- Right-click on a row gives Unload (project), Open, Edit in $EDITOR and Pin (markdown); `p` on a selected markdown file pins it; Delete on a selected project row unloads it.
+
+Bugs found by testing and fixed: the picker window stopped reacting after its index arrived because nothing kept the picker object alive (its handlers held weak references): it now keeps itself alive until its window closes.
+
+Not verified: right-click menu with a real mouse; a project with many nested `.gitignore` rules; the tree on a very slow disk.
+
 ## T-09: add, pin, unload and reload (2026-11-11)
 
 Verified in the app with a throwaway projects folder (`LAUNCHDECK_PROJECTS_DIR`), a sandbox state dir and a probe command that records its pid and keeps ticking:

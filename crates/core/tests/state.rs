@@ -332,3 +332,92 @@ mod open_path {
         assert_eq!(ws.selected().unwrap().path, b);
     }
 }
+
+mod files {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    use launchdeck_core::{list_project_files, ProjectIgnore};
+
+    fn write(path: &Path, text: &str) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    fn project() -> tempfile::TempDir {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path();
+        write(&r.join(".gitignore"), "# build\n/dist\n*.log\n!keep.log\nsecret/\n");
+        write(&r.join("src/main.rs"), "");
+        write(&r.join("src/nested/.gitignore"), "generated.txt\n");
+        write(&r.join("src/nested/generated.txt"), "");
+        write(&r.join("src/nested/real.txt"), "");
+        write(&r.join("docs/readme.md"), "");
+        write(&r.join(".claude/skills/x/SKILL.md"), "");
+        write(&r.join("dist/out.js"), "");
+        write(&r.join("debug.log"), "");
+        write(&r.join("keep.log"), "");
+        write(&r.join("secret/key.txt"), "");
+        write(&r.join("target/debug/app"), "");
+        write(&r.join("node_modules/pkg/index.js"), "");
+        write(&r.join(".git/HEAD"), "ref: refs/heads/main\n");
+        d
+    }
+
+    #[test]
+    fn tree_hides_git_build_dirs_and_gitignored_paths() {
+        let d = project();
+        let ig = ProjectIgnore::new(d.path());
+        let hidden = |rel: &str, dir: bool| ig.is_hidden(&d.path().join(rel), dir);
+        assert!(hidden(".git", true));
+        assert!(hidden("target", true));
+        assert!(hidden("node_modules", true));
+        assert!(hidden("dist", true), "root .gitignore /dist");
+        assert!(hidden("dist/out.js", false), "inside an ignored directory");
+        assert!(hidden("debug.log", false), "glob pattern");
+        assert!(!hidden("keep.log", false), "negation");
+        assert!(hidden("secret", true), "trailing slash pattern");
+        assert!(!hidden("src", true));
+        assert!(!hidden("docs/readme.md", false));
+        assert!(!hidden(".claude", true), "dotfolders such as .claude stay visible");
+        assert!(!ig.is_hidden(Path::new("/elsewhere/file"), false), "outside the project is not our business");
+    }
+
+    #[test]
+    fn index_honours_nested_gitignore_and_skips_hidden_names() {
+        let d = project();
+        let files = list_project_files(d.path(), 1000);
+        let names: Vec<String> = files.iter().map(|p| p.display().to_string()).collect();
+        assert!(names.contains(&"src/main.rs".to_string()), "{names:?}");
+        assert!(names.contains(&"src/nested/real.txt".to_string()));
+        assert!(names.contains(&".claude/skills/x/SKILL.md".to_string()));
+        assert!(names.contains(&"keep.log".to_string()));
+        for gone in ["src/nested/generated.txt", "debug.log", "dist/out.js", "secret/key.txt", "target/debug/app", "node_modules/pkg/index.js", ".git/HEAD"] {
+            assert!(!names.contains(&gone.to_string()), "{gone} should not be indexed: {names:?}");
+        }
+        let mut sorted = files.clone();
+        sorted.sort();
+        assert_eq!(files, sorted, "sorted");
+    }
+
+    #[test]
+    fn index_respects_the_limit_and_handles_a_large_project() {
+        let d = tempfile::tempdir().unwrap();
+        for dir in 0..100 {
+            for f in 0..120 {
+                write(&d.path().join(format!("d{dir}/f{f}.txt")), "");
+            }
+        }
+        let t = std::time::Instant::now();
+        let all = list_project_files(d.path(), 1_000_000);
+        assert_eq!(all.len(), 12_000);
+        assert!(t.elapsed().as_secs() < 5, "indexing 12,000 files took {:?}", t.elapsed());
+        assert_eq!(list_project_files(d.path(), 500).len(), 500);
+        let _: Vec<PathBuf> = all;
+    }
+
+    #[test]
+    fn index_of_a_missing_folder_is_empty() {
+        assert!(list_project_files(Path::new("/definitely/not/here"), 10).is_empty());
+    }
+}
