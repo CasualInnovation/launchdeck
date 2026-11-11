@@ -258,3 +258,8 @@ Verdicts: T-12 look **pass** ("overall feel is great, like the style and the way
 | 6 | Closing an edited file loses changes (editor killed, swap file left) | Fixed: closing a running editor tab asks first |
 
 Fixes 2, 3 and 6 are verified by build and unit tests only; the middle-click and the confirm dialog need a human try.
+
+### Second review round (same day)
+
+- Closing an editor tab asked every time. Now the editor is asked to quit with its own keys (`Esc :q` for nvim/vim/vi/helix, Ctrl+X for nano, Ctrl+Q for micro), so a clean file closes at once and a modified one shows the editor's own prompt (verified with nvim: clean closes, modified shows "Save changes?"). Unknown editors still get the confirm dialog. Limitation: it relies on the editor being in normal mode and on its quit sequence; T-17 should verify each editor.
+- "A third Ctrl+Alt+E does nothing": not reproduced. Scripted presses (nvim and `less`, modifiers released and held, 4 presses) toggled edit/read every time. Needs the exact steps from the human.

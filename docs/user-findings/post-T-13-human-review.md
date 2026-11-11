@@ -19,3 +19,14 @@ At the bottom of the left panel (under projects) it would be nice with a setting
 Defaulting to $EDITOR is great, but if the user wishes to use something else we should support that. Or if they don't know what editor is their default is should also inform them of that. neovim works great, would other editors break the application (add for verification later on, at this time neovim is the only i use so no rush).
 
 If i close an opened and edited file, it looks like the changes are lost without any way to recover them. Warn the user before closing an editor with unsaved changes. (now i get a swap warning when i open this file since i tried to close without saving).
+
+## Last finds after review fixes.
+
+mouse3 closes tabs, OK.
+ctrl + alt + e opens editor. 
+  if i click ctrl + alt + e again it switches back to preview.
+  if i yet again click ctrl + alt + e nothing happens.
+
+  Would be good if the shortcut seemlessly swapped between the tab for preview and edit. Currently I have to lift ctrl+shift and press them again before I can get back to the editor. 
+
+Attempting to close edit now always warns, regardless of changes in the file or not. If there are no unsaved edits it should allow user to quickly close it without the warning.

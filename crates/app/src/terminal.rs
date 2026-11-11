@@ -68,6 +68,11 @@ impl TerminalView {
         &self.term
     }
 
+    /// Type `text` into the terminal as if the user had.
+    pub fn send(&self, text: &str) {
+        self.term.feed_child(text.as_bytes());
+    }
+
     pub fn copy(&self) {
         self.term.copy_clipboard_format(Format::Text);
     }

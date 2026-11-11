@@ -196,17 +196,26 @@ impl ProjectView {
         }
     }
 
-    /// Close a tab; editor tabs ask first, since closing stops the editor and loses unsaved changes.
-    fn close_page(self: &Rc<Self>, page: &Widget, confirm: bool) {
+    /// Close a tab. An editor tab is asked to quit the way the editor's own users would: the editor
+    /// closes the tab itself when it exits, and refuses (showing its own "unsaved changes" message)
+    /// when there is something to lose. For editors without a known quit sequence, ask first.
+    fn close_page(self: &Rc<Self>, page: &Widget, is_editor: bool) {
         let remove = {
             let (nb, page) = (self.notebook.downgrade(), page.downgrade());
             move || close_page(&nb, &page)
         };
-        let window = self.notebook.root().and_downcast::<gtk4::Window>();
-        let (true, Some(window)) = (confirm, window) else { return remove() };
+        if !is_editor {
+            return remove();
+        }
+        let term = page.clone().downcast::<vte4::Terminal>().ok().map(TerminalView::from_widget);
+        if let (Some(term), Some(keys)) = (&term, editor_quit_keys()) {
+            term.send(keys);
+            return;
+        }
+        let Some(window) = self.notebook.root().and_downcast::<gtk4::Window>() else { return remove() };
         let dialog = gtk4::AlertDialog::builder()
             .message("Close this editor?")
-            .detail("The editor is still running. Unsaved changes will be lost (go back to the editor and save first).")
+            .detail("The editor is still running. Unsaved changes will be lost.")
             .buttons(["Cancel", "Close editor"])
             .cancel_button(0)
             .default_button(0)
@@ -418,6 +427,19 @@ impl ProjectView {
                 page.grab_focus();
             }
         }
+    }
+}
+
+/// The keys that make the user's editor quit, asking about unsaved changes itself. `None` for
+/// editors this does not know.
+fn editor_quit_keys() -> Option<&'static str> {
+    let editor = std::env::var("EDITOR").unwrap_or_else(|_| "nano".into());
+    let name = editor.split_whitespace().next()?.rsplit('/').next()?;
+    match name {
+        "nvim" | "vim" | "vi" | "hx" | "helix" => Some("\x1b:q\r"), // Esc, then :q
+        "nano" => Some("\x18"),                                     // Ctrl+X
+        "micro" => Some("\x11"),                                    // Ctrl+Q
+        _ => None,
     }
 }
 
