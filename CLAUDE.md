@@ -14,6 +14,11 @@ Phase: 1 (Spec), 2 (Architecture) and 3 (Tasks) approved 2026-11-10; now in 4 (I
 - Check it is native Wayland: `hyprctl clients -j` (window class `dev.launchdeck.Launchdeck`, `xwayland: false`)
 - Note: `vte4`/`webkit6` need `gtk4`'s `v4_10`+ feature; the workspace enables `v4_20`.
 
+## Keybindings (app shortcuts use the capture phase so the terminal cannot swallow them)
+- Ctrl+Alt+Up / Ctrl+Alt+Down: previous / next project (wraps). Ctrl+Alt+1..9: project N.
+- Ctrl+Alt+B: move focus between the sidebar and the viewport. In the sidebar: arrow keys and Enter.
+- State is `$XDG_STATE_HOME/launchdeck/state.toml`; set `XDG_STATE_HOME` to a temp dir to test without touching the real one. Pause: `pkill -x launchdeck` (not `pkill -f`).
+
 ## Conventions
 - Tests live in `tests/`. Every task adds or updates tests.
 

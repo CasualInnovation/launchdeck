@@ -22,6 +22,8 @@ name = "app"
 version = "0.1.0"
 dependencies = [
  "gtk4",
+ "launchdeck-core",
+ "launchdeck-markdown",
  "vte4",
  "webkit6",
 ]
