@@ -12,7 +12,7 @@ Entering a project focuses its repo, branch and Claude Code session in the main 
 - [x] Switching to another project and back keeps the first project's terminal, scrollback and running process (widget swap, no respawn).
 - [x] A header shows the project name and the current git branch (read from `.git/HEAD`, handling worktrees and detached HEAD), refreshed when it changes.
 - [x] A new-terminal-tab action opens an extra shell tab in the project root.
-- [x] Terminal theme colours and font come from a single place so T-11 can style them.
+- [x] Terminal theme colours and font come from a single place so T-12 can style them.
 - [x] Tricky logic (branch parsing) has unit tests.
 
 ## How to verify

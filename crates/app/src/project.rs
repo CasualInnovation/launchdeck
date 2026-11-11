@@ -1,14 +1,16 @@
 //! One active project's view: a tab bar (Notebook) whose first tab is the project's terminal
-//! running Claude Code, plus the git branch shown in the header. Terminals live as long as the
-//! project stays active, so switching projects only swaps widgets.
+//! running Claude Code, then shell tabs, edit tabs and rendered markdown documents. Tabs live as
+//! long as the project stays active, so switching projects only swaps widgets.
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gtk4::prelude::*;
-use gtk4::{gio, Label, Notebook, Widget};
+use gtk4::{gio, glib, Box as GBox, Button, Label, Notebook, Orientation, Widget};
 use launchdeck_core::{Branch, Launch};
 
+use crate::markdown_view::{Callbacks, MarkdownTab};
 use crate::terminal::{shell, TerminalView};
 
 pub struct ProjectView {
@@ -19,6 +21,8 @@ pub struct ProjectView {
     /// Whether the first tab is currently running a plain shell (so its exit is final).
     main_is_shell: Cell<bool>,
     extra_tabs: Cell<u32>,
+    /// Open markdown documents by file path.
+    docs: RefCell<HashMap<PathBuf, Rc<MarkdownTab>>>,
     branch: RefCell<Option<Branch>>,
     /// Keeps the HEAD watcher alive.
     monitor: RefCell<Option<gio::FileMonitor>>,
@@ -33,10 +37,18 @@ impl ProjectView {
             main: RefCell::new(None),
             main_is_shell: Cell::new(false),
             extra_tabs: Cell::new(0),
+            docs: RefCell::new(HashMap::new()),
             branch: RefCell::new(launchdeck_core::current_branch(path)),
             monitor: RefCell::new(None),
         });
         view.watch_head(on_branch_change);
+        // forget documents whose tab was closed, so their web view is destroyed
+        let me = Rc::downgrade(&view);
+        view.notebook.connect_page_removed(move |nb, _, _| {
+            if let Some(me) = me.upgrade() {
+                me.docs.borrow_mut().retain(|_, tab| nb.page_num(tab.widget()).is_some());
+            }
+        });
         view
     }
 
@@ -95,27 +107,77 @@ impl ProjectView {
                 term.run(&me.path.to_string_lossy(), &[shell()]);
             }
         });
-        self.notebook.insert_page(view.widget(), Some(&Label::new(Some("terminal"))), Some(0));
+        let label = tab_label("terminal", None::<fn()>);
+        self.notebook.insert_page(view.widget(), Some(&label), Some(0));
         self.notebook.set_current_page(Some(0));
         *self.main.borrow_mut() = Some(view);
     }
 
     /// A new shell tab in the project root, selected.
     pub fn new_shell_tab(self: &Rc<Self>) {
-        self.ensure_started();
         let n = self.extra_tabs.get() + 1;
         self.extra_tabs.set(n);
         let label = if n == 1 { "shell".to_owned() } else { format!("shell {n}") };
+        self.new_command_tab(&label, &[shell()]);
+    }
+
+    /// A tab running `argv` in the project root; the tab closes when the command exits.
+    fn new_command_tab(self: &Rc<Self>, label: &str, argv: &[String]) {
+        self.ensure_started();
         let notebook = self.notebook.clone();
-        let view = TerminalView::spawn(&self.path.to_string_lossy(), &[shell()], move |term| {
-            // the shell exited: close its tab
+        let view = TerminalView::spawn(&self.path.to_string_lossy(), argv, move |term| {
             if let Some(page) = notebook.page_num(term.widget()) {
                 notebook.remove_page(Some(page));
             }
         });
-        let page = self.notebook.append_page(view.widget(), Some(&Label::new(Some(&label))));
+        let (nb, w) = (self.notebook.downgrade(), view.widget().downgrade());
+        let tab = tab_label(label, Some(move || close_page(&nb, &w)));
+        let page = self.notebook.append_page(view.widget(), Some(&tab));
         self.notebook.set_current_page(Some(page));
         view.widget().grab_focus();
+    }
+
+    /// Open `path` in `$EDITOR` in a new tab.
+    pub fn edit_file(self: &Rc<Self>, path: &Path) {
+        let name = path.file_name().map_or_else(|| "edit".to_owned(), |n| format!("edit {}", n.to_string_lossy()));
+        let argv = ["sh", "-c", "exec ${EDITOR:-nano} \"$1\"", "sh", &path.to_string_lossy()].map(String::from);
+        self.new_command_tab(&name, &argv);
+    }
+
+    /// Show a markdown file in read-mode: focus its tab if it is already open, else add one.
+    pub fn open_document(self: &Rc<Self>, path: &Path) {
+        self.ensure_started();
+        let existing = self.docs.borrow().get(path).cloned();
+        if let Some(tab) = existing {
+            if let Some(page) = self.notebook.page_num(tab.widget()) {
+                self.notebook.set_current_page(Some(page));
+                tab.focus();
+                return;
+            }
+        }
+        let (open_me, edit_me) = (Rc::downgrade(self), Rc::downgrade(self));
+        let tab = MarkdownTab::new(
+            path,
+            Callbacks {
+                open_markdown: Box::new(move |p| {
+                    if let Some(me) = open_me.upgrade() {
+                        me.open_document(&p);
+                    }
+                }),
+                edit: Box::new(move |p| {
+                    if let Some(me) = edit_me.upgrade() {
+                        me.edit_file(&p);
+                    }
+                }),
+            },
+        );
+        let (nb, w) = (self.notebook.downgrade(), tab.widget().downgrade());
+        let name = path.file_name().map_or_else(|| "document".to_owned(), |n| n.to_string_lossy().into_owned());
+        let label = tab_label(&name, Some(move || close_page(&nb, &w)));
+        let page = self.notebook.append_page(tab.widget(), Some(&label));
+        self.notebook.set_current_page(Some(page));
+        tab.focus();
+        self.docs.borrow_mut().insert(path.to_path_buf(), tab);
     }
 
     /// Close the current tab unless it is the terminal (first) tab.
@@ -147,10 +209,42 @@ impl ProjectView {
         Some(TerminalView::from_widget(term))
     }
 
+    /// The path of the document in the current tab, if it is a rendered markdown tab.
+    pub fn current_document(&self) -> Option<PathBuf> {
+        let page = self.notebook.nth_page(self.notebook.current_page())?;
+        self.docs.borrow().values().find(|t| t.widget().upcast_ref::<Widget>() == &page).map(|t| t.path().to_path_buf())
+    }
+
     pub fn focus_current(&self) {
-        if let Some(page) = self.notebook.nth_page(self.notebook.current_page()) {
-            let w: &Widget = page.upcast_ref();
-            w.grab_focus();
+        let Some(page) = self.notebook.nth_page(self.notebook.current_page()) else { return };
+        match self.docs.borrow().values().find(|t| t.widget().upcast_ref::<Widget>() == &page) {
+            Some(tab) => tab.focus(),
+            None => {
+                page.grab_focus();
+            }
         }
     }
+}
+
+/// Close a tab from its close button. Holds only weak references: a strong one in the button's
+/// handler would keep the page, and its web view, alive after the tab is gone.
+fn close_page<W: IsA<Widget>>(nb: &glib::WeakRef<Notebook>, page: &glib::WeakRef<W>) {
+    let (Some(nb), Some(page)) = (nb.upgrade(), page.upgrade()) else { return };
+    if let Some(n) = nb.page_num(&page) {
+        nb.remove_page(Some(n));
+    }
+}
+
+/// Tab title with an optional close button.
+fn tab_label(text: &str, on_close: Option<impl Fn() + 'static>) -> GBox {
+    let b = GBox::new(Orientation::Horizontal, 6);
+    b.append(&Label::new(Some(text)));
+    if let Some(on_close) = on_close {
+        let close = Button::from_icon_name("window-close-symbolic");
+        close.set_has_frame(false);
+        close.add_css_class("flat");
+        close.connect_clicked(move |_| on_close());
+        b.append(&close);
+    }
+    b
 }

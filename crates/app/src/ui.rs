@@ -201,8 +201,10 @@ impl App {
         let me = self.clone();
         self.pins_list.connect_row_activated(move |_, row| {
             let pin = me.ws.borrow().pins().get(row.index() as usize).map(|p| p.path.clone());
-            if let Some(pin) = pin {
-                eprintln!("open {} (read-mode arrives with T-08)", pin.display());
+            match (pin, me.selected_view()) {
+                (Some(pin), Some(view)) => view.open_document(&pin),
+                (Some(pin), None) => eprintln!("launchdeck: add a project first, documents open in a project's tab bar ({})", pin.display()),
+                _ => {}
             }
         });
 
@@ -227,7 +229,7 @@ impl App {
     }
 
     /// Keys (see CLAUDE.md): Ctrl+Alt+Up/Down project, Ctrl+Alt+1..9 project N, Ctrl+Alt+T
-    /// terminal tab, Ctrl+Alt+Left/Right previous/next tab, Ctrl+Alt+B sidebar focus;
+    /// terminal tab, Ctrl+Alt+E edit the current document in $EDITOR, Ctrl+Alt+F pinned files, Ctrl+Alt+Left/Right previous/next tab, Ctrl+Alt+B sidebar focus;
     /// Ctrl+Shift+T new shell tab, Ctrl+Shift+W close tab, Ctrl+Shift+C/V copy/paste.
     fn on_key(self: &Rc<Self>, key: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
         let ctrl_alt = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK;
@@ -291,9 +293,23 @@ impl App {
                     v.show_terminal_tab();
                 }
             }
+            gdk::Key::e => {
+                if let Some(v) = self.selected_view() {
+                    if let Some(doc) = v.current_document() {
+                        v.edit_file(&doc);
+                    }
+                }
+            }
             gdk::Key::Left | gdk::Key::Right => {
                 if let Some(v) = self.selected_view() {
                     v.step_tab(if key == gdk::Key::Left { -1 } else { 1 });
+                }
+            }
+            gdk::Key::f => {
+                // focus the pinned files (not Ctrl+Alt+P: fcitx5 uses it to toggle preedit); arrow keys move, Enter opens the file
+                if let Some(row) = self.pins_list.row_at_index(0).filter(|r| r.is_selectable()) {
+                    self.pins_list.select_row(Some(&row));
+                    row.grab_focus();
                 }
             }
             gdk::Key::b => {

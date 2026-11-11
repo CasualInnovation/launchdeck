@@ -66,7 +66,7 @@ launchdeck (workspace)
 | Key-to-pixel in terminal | within 5 ms of the user's current terminal; absolute < 25 ms |
 | Project switch | < 50 ms (widget swap, no respawn) |
 | Open markdown | < 150 ms for 500 lines with the view warm; first view created lazily, < 500 ms; mermaid diagrams < 200 ms each; never blocks the UI thread |
-| Memory (revised after T-02 and T-03, PSS) | native app < 150 MB with the default GTK renderer; < 40 MB per extra terminal (scrollback capped, default 10,000 lines); WebKit processes <= 200 MB while a text document is open, <= 450 MB after Mermaid has run, 0 when no markdown view is open (views share one web process and are destroyed when unused) |
+| Memory (revised after T-02 and T-03, PSS) | native app < 150 MB with the default GTK renderer; < 40 MB per extra terminal (scrollback capped, default 10,000 lines); WebKit web process <= 200 MB while a text document is open, <= 450 MB total after Mermaid has run, and gone when no markdown view is open (views share one web process and are destroyed when unused); the WebKit network process (about 55 MB) stays for the life of the app |
 | Idle CPU | < 1% with 5 projects loaded |
 | Scrolling a long document | < 16 ms frame time |
 

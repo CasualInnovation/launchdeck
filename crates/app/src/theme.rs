@@ -77,3 +77,8 @@ pub fn style_terminal(term: &Terminal) {
         term.set_font(Some(&f));
     }
 }
+
+/// Colour behind rendered markdown: the terminal background, so documents and terminals match.
+pub fn page_background() -> String {
+    colors().map_or_else(|| "#0d1117".to_owned(), |c| c.bg.to_string())
+}

@@ -2,6 +2,26 @@
 
 Evidence and learnings recorded as the prototype progresses. Newest first within each section.
 
+## T-08: markdown read-mode tab (2026-11-11)
+
+Verified end to end in the app (throwaway project and state dir, keys by `wtype`, clicks by a virtual mouse, screenshots by `grim`, memory as PSS from `/proc`). Debug build.
+
+- Opening: Ctrl+Alt+F focuses the pinned files, Enter opens the document in a tab after the terminal tab; the tab has a bar with the path and an Edit button; Ctrl+Alt+T returns to the terminal tab, Ctrl+Alt+Left/Right step through tabs.
+- Rendering: six Mermaid diagram types, malformed diagram (error graphic), table, task list, code, image and alert all render in the app's WebKit view with the Omarchy background.
+- Reload: appending to the open file reloaded it in place within about 150 ms and kept the scroll position (the page answers a scroll query through its title, and the position is restored when the reloaded page reports ready).
+- Lock-down: clicking `http://` link: handled by the app, not navigated (`launched` in normal use, logged under the `LAUNCHDECK_NO_LAUNCH` test hook); `[local](b.md)` opens `b.md` as a new tab; `javascript:` link does nothing; a remote image and a raw `<script>` made no request (logging server received 0 requests).
+- Edit: the button and Ctrl+Alt+E open the file with `$EDITOR` in a new terminal tab (`edit a.md`) in the project root; the tab closes when the editor exits. `$EDITOR` is split on spaces by the shell, so `omarchy-launch-editor --inline` works; quoting inside the variable does not.
+
+Timings (document ready, from starting the load): 6-diagram page, first open with a cold web process: 710 ms (Mermaid 278 ms, about 46 ms per diagram); plain page opened while a web process is alive (second view shares it): 64 ms; plain page after all views were closed (cold web process again): 229 ms.
+
+Memory (PSS): app 135 MB; with a Mermaid document open the web process adds 266 MB and the network process 53 MB (456 MB total); after closing the document tab the web process exits and the total returns to 195 MB (app 137 MB, network process 58 MB). The network process stays alive for the life of the app, so the floor with no document is about 55 MB above the app, not zero.
+
+Bug found and fixed: the tab's close button handler held a strong reference to the page, so the web view (and its 266 MB web process) lived on after the tab closed. Close handlers must hold weak references (`glib::WeakRef`). The web view now finalises when its tab closes; `LAUNCHDECK_TIMING=1` prints `markdown tab dropped` and `web view finalised`.
+
+Other findings:
+- Ctrl+Alt+P is taken by fcitx5 (toggles preedit), so the pinned files shortcut is Ctrl+Alt+F. The user's input method grabs some Ctrl+Alt combinations; check new shortcuts against it.
+- A mouse double-click on a pin row did not activate it reliably in automated tests; Enter does. Real double-click not verified; T-09 and T-10 should add a visible open action.
+
 ## T-07: project terminal and branch header (2026-11-11)
 
 Verified with two throwaway git repos (branches `main` and `feature/x`) and a probe command that records its pid and keeps ticking (`LAUNCHDECK_TERMINAL_CMD` test hook, `XDG_STATE_HOME` sandbox, keys sent with `wtype`, screenshots with `grim`):

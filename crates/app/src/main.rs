@@ -1,3 +1,4 @@
+mod markdown_view;
 mod project;
 mod terminal;
 mod theme;
