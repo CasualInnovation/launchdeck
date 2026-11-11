@@ -387,9 +387,7 @@ impl App {
             }
             gdk::Key::e => {
                 if let Some(v) = self.selected_view() {
-                    if let Some(doc) = v.current_document() {
-                        v.edit_file(&doc);
-                    }
+                    v.toggle_edit();
                 }
             }
             gdk::Key::Left | gdk::Key::Right => {

@@ -241,3 +241,20 @@ Findings:
 - `vte4` 0.10 and `webkit6` 0.6 reference `gtk::Accessible`, which `gtk4` only exposes with its `v4_10` feature, and neither crate enables it. The build fails with `cannot find type Accessible in crate gtk` until the workspace enables a `gtk4` version feature. The workspace enables `v4_20` (the system has 4.24).
 - With that feature, the workspace builds, and an app that constructs a `vte4::Terminal` and a `webkit6::WebView` starts and opens a window.
 - `hyprctl clients -j` shows the window as class `dev.launchdeck.Launchdeck`, title `launchdeck`, `xwayland: false`, so it is native Wayland.
+
+## Human review after T-13 (2026-11-11)
+
+Source: `docs/user-findings/post-T-13-human-review.md`.
+
+Verdicts: T-12 look **pass** ("overall feel is great, like the style and the way one navigates"). T-13 key-to-pixel feel: no complaint recorded, treated as pass. Claude Code loads and resumes sessions without issues.
+
+| # | Finding | Handling |
+|---|---|---|
+| 1 | No way to create files or folders in a project | T-15 |
+| 2 | Middle-click does not close a tab | Fixed (`project.rs` `tab_label`) |
+| 3 | Needs a hotkey to swap between read view and editor | Fixed: Ctrl+Alt+E toggles; an existing editor tab is reused |
+| 4 | Settings button under the project list (dark/light theme, future settings) | T-16 |
+| 5 | Editor other than `$EDITOR`; tell users what their default is; check other editors work | T-17 (only neovim verified so far) |
+| 6 | Closing an edited file loses changes (editor killed, swap file left) | Fixed: closing a running editor tab asks first |
+
+Fixes 2, 3 and 6 are verified by build and unit tests only; the middle-click and the confirm dialog need a human try.

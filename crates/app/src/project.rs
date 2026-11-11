@@ -27,6 +27,8 @@ pub struct ProjectView {
     docs: RefCell<HashMap<PathBuf, Rc<MarkdownTab>>>,
     /// Documents shown in their own window instead of a tab.
     popped: RefCell<HashMap<PathBuf, (Rc<MarkdownTab>, gtk4::ApplicationWindow)>>,
+    /// Editor tabs by the file they edit.
+    edits: RefCell<HashMap<PathBuf, vte4::Terminal>>,
     branch: RefCell<Option<Branch>>,
     /// Keeps the HEAD watcher alive.
     monitor: RefCell<Option<gio::FileMonitor>>,
@@ -44,6 +46,7 @@ impl ProjectView {
             extra_tabs: Cell::new(0),
             docs: RefCell::new(HashMap::new()),
             popped: RefCell::new(HashMap::new()),
+            edits: RefCell::new(HashMap::new()),
             branch: RefCell::new(launchdeck_core::current_branch(path)),
             monitor: RefCell::new(None),
         });
@@ -53,6 +56,7 @@ impl ProjectView {
         view.notebook.connect_page_removed(move |nb, _, _| {
             if let Some(me) = me.upgrade() {
                 me.docs.borrow_mut().retain(|_, tab| nb.page_num(tab.widget()).is_some());
+                me.edits.borrow_mut().retain(|_, term| nb.page_num(term).is_some());
             }
         });
         view
@@ -139,11 +143,12 @@ impl ProjectView {
         let n = self.extra_tabs.get() + 1;
         self.extra_tabs.set(n);
         let label = if n == 1 { "shell".to_owned() } else { format!("shell {n}") };
-        self.new_command_tab(&label, &[shell()]);
+        self.new_command_tab(&label, &[shell()], false);
     }
 
-    /// A tab running `argv` in the project root; the tab closes when the command exits.
-    fn new_command_tab(self: &Rc<Self>, label: &str, argv: &[String]) {
+    /// A tab running `argv` in the project root; the tab closes when the command exits. With
+    /// `confirm_close`, closing it by hand asks first (an editor may hold unsaved changes).
+    fn new_command_tab(self: &Rc<Self>, label: &str, argv: &[String], confirm_close: bool) -> vte4::Terminal {
         self.ensure_started();
         let notebook = self.notebook.clone();
         let view = TerminalView::spawn(&self.path.to_string_lossy(), argv, move |term| {
@@ -151,18 +156,66 @@ impl ProjectView {
                 notebook.remove_page(Some(page));
             }
         });
-        let (nb, w) = (self.notebook.downgrade(), view.widget().downgrade());
-        let tab = tab_label(label, Some(move || close_page(&nb, &w)));
+        let (me, w) = (Rc::downgrade(self), view.widget().downgrade());
+        let request_close = move || {
+            if let (Some(me), Some(w)) = (me.upgrade(), w.upgrade()) {
+                me.close_page(w.upcast_ref(), confirm_close);
+            }
+        };
+        let tab = tab_label(label, Some(request_close));
         let page = self.notebook.append_page(view.widget(), Some(&tab));
         self.notebook.set_current_page(Some(page));
         view.widget().grab_focus();
+        view.widget().clone()
     }
 
-    /// Open `path` in `$EDITOR` in a new tab.
+    /// Open `path` in `$EDITOR` in a tab (or select the tab already editing it).
     pub fn edit_file(self: &Rc<Self>, path: &Path) {
+        let existing = self.edits.borrow().get(path).cloned();
+        if let Some(page) = existing.and_then(|t| self.notebook.page_num(&t)) {
+            self.notebook.set_current_page(Some(page));
+            self.focus_current();
+            return;
+        }
         let name = path.file_name().map_or_else(|| "edit".to_owned(), |n| format!("edit {}", n.to_string_lossy()));
         let argv = ["sh", "-c", "exec ${EDITOR:-nano} \"$1\"", "sh", &path.to_string_lossy()].map(String::from);
-        self.new_command_tab(&name, &argv);
+        let term = self.new_command_tab(&name, &argv, true);
+        self.edits.borrow_mut().insert(path.to_path_buf(), term);
+    }
+
+    /// Switch between a document's read view and its editor tab (Ctrl+Alt+E).
+    pub fn toggle_edit(self: &Rc<Self>) {
+        if let Some(doc) = self.current_document() {
+            self.edit_file(&doc);
+            return;
+        }
+        let page = self.notebook.nth_page(self.notebook.current_page());
+        let editing = self.edits.borrow().iter().find(|(_, t)| page.as_ref() == Some(t.upcast_ref::<Widget>())).map(|(p, _)| p.clone());
+        if let Some(path) = editing {
+            self.open_document(&path);
+        }
+    }
+
+    /// Close a tab; editor tabs ask first, since closing stops the editor and loses unsaved changes.
+    fn close_page(self: &Rc<Self>, page: &Widget, confirm: bool) {
+        let remove = {
+            let (nb, page) = (self.notebook.downgrade(), page.downgrade());
+            move || close_page(&nb, &page)
+        };
+        let window = self.notebook.root().and_downcast::<gtk4::Window>();
+        let (true, Some(window)) = (confirm, window) else { return remove() };
+        let dialog = gtk4::AlertDialog::builder()
+            .message("Close this editor?")
+            .detail("The editor is still running. Unsaved changes will be lost (go back to the editor and save first).")
+            .buttons(["Cancel", "Close editor"])
+            .cancel_button(0)
+            .default_button(0)
+            .build();
+        dialog.choose(Some(&window), gio::Cancellable::NONE, move |answer| {
+            if answer == Ok(1) {
+                remove();
+            }
+        });
     }
 
     /// Show a markdown file in read-mode: focus its tab (or window) if it is already open, else
@@ -323,10 +376,10 @@ impl ProjectView {
     }
 
     /// Close the current tab unless it is the terminal (first) tab.
-    pub fn close_current_tab(&self) {
-        if let Some(page) = self.notebook.current_page().filter(|&p| p > 0) {
-            self.notebook.remove_page(Some(page));
-        }
+    pub fn close_current_tab(self: &Rc<Self>) {
+        let Some(page) = self.notebook.current_page().filter(|&p| p > 0).and_then(|p| self.notebook.nth_page(Some(p))) else { return };
+        let is_editor = self.edits.borrow().values().any(|t| t.upcast_ref::<Widget>() == &page);
+        self.close_page(&page, is_editor);
     }
 
     pub fn show_terminal_tab(&self) {
@@ -385,6 +438,12 @@ fn tab_label(text: &str, on_close: Option<impl Fn() + 'static>) -> GBox {
         let close = Button::from_icon_name("window-close-symbolic");
         close.set_has_frame(false);
         close.add_css_class("flat");
+        let middle = gtk4::GestureClick::new();
+        middle.set_button(gtk4::gdk::BUTTON_MIDDLE);
+        let on_close = Rc::new(on_close);
+        let again = on_close.clone();
+        middle.connect_released(move |_, _, _, _| again());
+        b.add_controller(middle);
         close.connect_clicked(move |_| on_close());
         b.append(&close);
     }
