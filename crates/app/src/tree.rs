@@ -11,9 +11,9 @@ use std::rc::Rc;
 
 use gtk4::prelude::*;
 use gtk4::{
-    gdk, gio, glib, Box as GBox, Button, CustomFilter, CustomSorter, DirectoryList, EventControllerKey, FilterListModel, GestureClick,
-    Image, Label, ListItem, ListView, Orientation, Popover, SignalListItemFactory, SingleSelection, SortListModel, TreeExpander, TreeListModel,
-    TreeListRow,
+    gdk, gio, glib, Box as GBox, Button, CustomFilter, CustomSorter, DirectoryList, Entry, EventControllerFocus, EventControllerKey,
+    FilterListModel, FlattenListModel, GestureClick, Image, Label, ListItem, ListView, Orientation, Popover, SignalListItemFactory,
+    SingleSelection, SortListModel, TreeExpander, TreeListModel, TreeListRow,
 };
 use launchdeck_core::{EntryKind, ProjectIgnore};
 
@@ -30,8 +30,10 @@ pub struct Callbacks {
     /// Open a markdown file in its own window: `(project root, file)`.
     pub open_in_window: Box<dyn Fn(PathBuf, PathBuf)>,
     pub pin_file: Box<dyn Fn(PathBuf)>,
-    /// Create a file or folder: `(folder to create it in, kind)`.
-    pub new_entry: Box<dyn Fn(PathBuf, EntryKind)>,
+    /// A file or folder was created from the tree: `(project root, new path, kind)`.
+    pub created: Box<dyn Fn(PathBuf, PathBuf, EntryKind)>,
+    /// Move a file or folder to the trash (the owner asks first): `(path)`.
+    pub delete_entry: Box<dyn Fn(PathBuf)>,
     pub unload_project: Box<dyn Fn(PathBuf)>,
 }
 
@@ -44,8 +46,15 @@ pub struct ProjectTree {
     shown: Rc<RefCell<Vec<PathBuf>>>,
     /// Set while selecting from code, so the selection signal is not treated as user input.
     syncing: Cell<bool>,
+    /// Per expanded folder, the list holding its "new file / folder" name row while one is being typed.
+    pending: Rc<RefCell<HashMap<PathBuf, gio::ListStore>>>,
+    /// True while a name is being typed in the tree: tree shortcuts must not act on the keys.
+    editing: Cell<bool>,
     callbacks: Callbacks,
 }
+
+const PENDING: &str = "launchdeck::pending";
+const PENDING_DIR: &str = "launchdeck::dir";
 
 fn is_markdown(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"))
@@ -84,10 +93,11 @@ impl ProjectTree {
         let ignores: Rc<RefCell<HashMap<PathBuf, Rc<ProjectIgnore>>>> = Rc::default();
         let shown: Rc<RefCell<Vec<PathBuf>>> = Rc::default();
 
-        let (ig, sh) = (ignores, shown.clone());
+        let pending: Rc<RefCell<HashMap<PathBuf, gio::ListStore>>> = Rc::default();
+        let (ig, sh, pend) = (ignores, shown.clone(), pending.clone());
         let tree = TreeListModel::new(roots.clone(), false, false, move |item| {
             let info = item.downcast_ref::<gio::FileInfo>()?;
-            if info.file_type() != gio::FileType::Directory {
+            if info.file_type() != gio::FileType::Directory || info.attribute_string(PENDING).is_some() {
                 return None;
             }
             let dir = file_of(info)?;
@@ -110,7 +120,14 @@ impl ProjectTree {
                 // folders first, then by name ignoring case
                 dir(b).cmp(&dir(a)).then_with(|| a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase())).into()
             });
-            Some(SortListModel::new(Some(filtered), Some(sorter)).upcast::<gio::ListModel>())
+            let sorted = SortListModel::new(Some(filtered), Some(sorter));
+            // the name row being typed (if any) comes first, then the folder's entries
+            let store = gio::ListStore::new::<gio::FileInfo>();
+            pend.borrow_mut().insert(dir_path, store.clone());
+            let parts = gio::ListStore::new::<gio::ListModel>();
+            parts.append(&store);
+            parts.append(&sorted);
+            Some(FlattenListModel::new(Some(parts)).upcast::<gio::ListModel>())
         });
         let selection = SingleSelection::new(Some(tree.clone()));
         selection.set_autoselect(false);
@@ -126,6 +143,8 @@ impl ProjectTree {
             roots,
             shown,
             syncing: Cell::new(false),
+            pending,
+            editing: Cell::new(false),
             callbacks,
         });
         me.install_factory();
@@ -148,7 +167,7 @@ impl ProjectTree {
 
     /// The selected project row's path, if the tree has focus and a project row is selected.
     pub fn focused_project(&self) -> Option<PathBuf> {
-        if !self.has_focus() {
+        if !self.has_focus() || self.editing.get() {
             return None;
         }
         let row = self.selection.selected_item().and_downcast::<TreeListRow>()?;
@@ -201,7 +220,8 @@ impl ProjectTree {
 
     fn install_factory(self: &Rc<Self>) {
         let factory = SignalListItemFactory::new();
-        factory.connect_setup(|_, obj| {
+        let tree = Rc::downgrade(self);
+        factory.connect_setup(move |_, obj| {
             let item = obj.downcast_ref::<ListItem>().expect("list item");
             let expander = TreeExpander::new();
             let icon = Image::new();
@@ -212,8 +232,12 @@ impl ProjectTree {
             text.append(&title);
             text.append(&note);
             let content = GBox::new(Orientation::Horizontal, 6);
+            let entry = Entry::builder().hexpand(true).visible(false).valign(gtk4::Align::Center).build();
+            content.set_valign(gtk4::Align::Center);
+            text.set_valign(gtk4::Align::Center);
             content.append(&icon);
             content.append(&text);
+            content.append(&entry);
             expander.set_child(Some(&content));
             expander.set_hexpand(true);
             let unload = Button::from_icon_name("window-close-symbolic");
@@ -225,6 +249,38 @@ impl ProjectTree {
             row.append(&expander);
             row.append(&unload);
             item.set_child(Some(&row));
+
+            // the name box of a new file / folder: Enter creates, Escape or leaving cancels
+            let (weak_item, weak_tree) = (item.downgrade(), tree.clone());
+            entry.connect_activate(move |e| {
+                if let (Some(item), Some(tree)) = (weak_item.upgrade(), weak_tree.upgrade()) {
+                    tree.commit_pending(&item, e);
+                }
+            });
+            entry.connect_changed(|e| {
+                e.remove_css_class("error");
+                e.set_tooltip_text(None);
+            });
+            let keys = EventControllerKey::new();
+            let (weak_item, weak_tree) = (item.downgrade(), tree.clone());
+            keys.connect_key_pressed(move |_, key, _, _| {
+                if key == gdk::Key::Escape {
+                    if let (Some(item), Some(tree)) = (weak_item.upgrade(), weak_tree.upgrade()) {
+                        tree.cancel_pending(&item);
+                    }
+                    return glib::Propagation::Stop;
+                }
+                glib::Propagation::Proceed
+            });
+            entry.add_controller(keys);
+            let focus = EventControllerFocus::new();
+            let (weak_item, weak_tree) = (item.downgrade(), tree.clone());
+            focus.connect_leave(move |c| {
+                if let (Some(item), Some(tree), Some(entry)) = (weak_item.upgrade(), weak_tree.upgrade(), c.widget().and_downcast::<Entry>()) {
+                    glib::idle_add_local_once(move || tree.cancel_pending_if_unfocused(&item, &entry));
+                }
+            });
+            entry.add_controller(focus);
         });
         factory.connect_bind(|_, obj| {
             let item = obj.downcast_ref::<ListItem>().expect("list item");
@@ -235,11 +291,27 @@ impl ProjectTree {
             let unload = row.last_child().and_downcast::<Button>().expect("button");
             let content = expander.child().and_downcast::<GBox>().expect("content");
             let icon = content.first_child().and_downcast::<Image>().expect("icon");
-            let text = content.last_child().and_downcast::<GBox>().expect("text");
+            let text = icon.next_sibling().and_downcast::<GBox>().expect("text");
             let title = text.first_child().and_downcast::<Label>().expect("title");
             let note = text.last_child().and_downcast::<Label>().expect("note");
+            let entry = content.last_child().and_downcast::<Entry>().expect("entry");
 
             expander.set_list_row(Some(&tree_row));
+            let pending = info.attribute_string(PENDING);
+            text.set_visible(pending.is_none());
+            entry.set_visible(pending.is_some());
+            if let Some(kind) = pending {
+                unload.set_visible(false);
+                icon.set_visible(true);
+                icon.set_icon_name(Some(if kind == "folder" { "folder-symbolic" } else { "text-x-generic-symbolic" }));
+                entry.set_text("");
+                entry.set_placeholder_text(Some(if kind == "folder" { "Folder name" } else { "File name" }));
+                entry.remove_css_class("error");
+                glib::idle_add_local_once(move || {
+                    entry.grab_focus();
+                });
+                return;
+            }
             let path = file_of(&info).and_then(|f| f.path()).unwrap_or_default();
             let is_dir = info.file_type() == gio::FileType::Directory;
             let is_root = tree_row.depth() == 0;
@@ -304,7 +376,7 @@ impl ProjectTree {
         let me = Rc::downgrade(self);
         keys.connect_key_pressed(move |_, key, _, state| {
             let Some(me) = me.upgrade() else { return glib::Propagation::Proceed };
-            if !(state - gdk::ModifierType::SHIFT_MASK).is_empty() {
+            if me.editing.get() || !(state - gdk::ModifierType::SHIFT_MASK).is_empty() {
                 return glib::Propagation::Proceed;
             }
             let Some(row) = me.selection.selected_item().and_downcast::<TreeListRow>() else { return glib::Propagation::Proceed };
@@ -320,7 +392,7 @@ impl ProjectTree {
                 gdk::Key::n | gdk::Key::N => {
                     let kind = if key == gdk::Key::N { EntryKind::Folder } else { EntryKind::File };
                     if let Some(dir) = folder_for_new(&row) {
-                        (me.callbacks.new_entry)(dir, kind);
+                        me.begin_new(&dir, kind);
                     }
                 }
                 gdk::Key::p => {
@@ -362,57 +434,166 @@ impl ProjectTree {
         target
     }
 
+    /// Start typing the name of a new file or folder inside `dir`, in a row of its own at the top of
+    /// that folder (like a code editor's explorer).
+    pub fn begin_new(&self, dir: &Path, kind: EntryKind) {
+        if self.editing.get() {
+            return;
+        }
+        let Some((_, row)) = self.rows().find(|(_, r)| path_of_row(r).as_deref() == Some(dir) && (r.depth() == 0 || r.is_expandable())) else { return };
+        row.set_expanded(true); // creates the folder's model (and its slot for the name row)
+        let Some(store) = self.pending.borrow().get(dir).cloned() else { return };
+        let info = gio::FileInfo::new();
+        info.set_display_name("");
+        info.set_file_type(if kind == EntryKind::Folder { gio::FileType::Directory } else { gio::FileType::Regular });
+        info.set_attribute_string(PENDING, if kind == EntryKind::Folder { "folder" } else { "file" });
+        info.set_attribute_string(PENDING_DIR, &dir.to_string_lossy());
+        info.set_attribute_object("standard::file", &gio::File::for_path(dir.join(".launchdeck-new")));
+        self.editing.set(true);
+        store.remove_all();
+        store.append(&info);
+        // the new row is the first child of the folder
+        self.syncing.set(true);
+        self.selection.set_selected(row.position() + 1);
+        self.syncing.set(false);
+        self.list.scroll_to(row.position() + 1, gtk4::ListScrollFlags::NONE, None);
+    }
+
+    /// The folder and kind of the name row shown in a list item, if it is one.
+    fn pending_of(item: &ListItem) -> Option<(PathBuf, EntryKind)> {
+        let info = item.item().and_downcast::<TreeListRow>()?.item().and_downcast::<gio::FileInfo>()?;
+        let kind = if info.attribute_string(PENDING)? == "folder" { EntryKind::Folder } else { EntryKind::File };
+        Some((PathBuf::from(info.attribute_string(PENDING_DIR)?.as_str()), kind))
+    }
+
+    fn end_pending(&self, dir: &Path) {
+        if let Some(store) = self.pending.borrow().get(dir) {
+            store.remove_all();
+        }
+        self.editing.set(false);
+        self.list.grab_focus();
+    }
+
+    fn commit_pending(&self, item: &ListItem, entry: &Entry) {
+        let Some((dir, kind)) = Self::pending_of(item) else { return };
+        let name = entry.text().to_string();
+        match launchdeck_core::create_entry(&dir, &name, kind) {
+            Ok(path) => {
+                self.end_pending(&dir);
+                if let Some(root) = self.shown.borrow().iter().filter(|r| dir.starts_with(r)).max_by_key(|r| r.as_os_str().len()).cloned() {
+                    (self.callbacks.created)(root, path, kind);
+                }
+            }
+            Err(launchdeck_core::CreateError::Empty) => self.end_pending(&dir),
+            Err(e) => {
+                entry.add_css_class("error");
+                entry.set_tooltip_text(Some(&e.to_string()));
+            }
+        }
+    }
+
+    fn cancel_pending(&self, item: &ListItem) {
+        if let Some((dir, _)) = Self::pending_of(item) {
+            self.end_pending(&dir);
+        }
+    }
+
+    /// Focus left the name box. While the folder is still loading, the list rebinds rows and the
+    /// box loses focus for a moment: then it takes the focus back. Focus that went to another
+    /// control (another row, the terminal) cancels the new entry.
+    fn cancel_pending_if_unfocused(&self, item: &ListItem, entry: &Entry) {
+        let Some((dir, _)) = Self::pending_of(item) else { return };
+        if entry.has_focus() || entry.root().and_downcast::<gtk4::Window>().is_some_and(|w| !w.is_active()) {
+            return;
+        }
+        let elsewhere = entry.root().and_then(|r| r.focus()).is_some_and(|f| f != *self.list.upcast_ref::<gtk4::Widget>() && !f.is_ancestor(&self.list));
+        let on_other_row = entry.root().and_then(|r| r.focus()).is_some_and(|f| f.is_ancestor(&self.list) && !f.is_ancestor(entry));
+        if elsewhere || on_other_row {
+            self.end_pending(&dir);
+        } else {
+            entry.grab_focus();
+        }
+    }
+
     fn show_menu(self: &Rc<Self>, widget: &gtk4::Widget, row: &TreeListRow, x: f64, y: f64) {
+        if self.editing.get() {
+            return;
+        }
         let Some(path) = path_of_row(row) else { return };
         let root = root_of_row(row).unwrap_or_default();
         let is_root = row.depth() == 0;
         let is_file = !row.is_expandable() && !is_root;
         self.selection.set_selected(row.position());
 
-        let menu = GBox::new(Orientation::Vertical, 0);
-        let popover = Popover::new();
-        popover.set_parent(widget);
-        popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
-        popover.set_has_arrow(false);
-        let add = |label: &str, action: Box<dyn Fn()>| {
-            let b = Button::with_label(label);
-            b.set_has_frame(false);
-            b.set_halign(gtk4::Align::Start);
-            let p = popover.clone();
-            b.connect_clicked(move |_| {
-                p.popdown();
-                action();
-            });
-            menu.append(&b);
-        };
-        let me = Rc::downgrade(self);
+        // Menu items in sections, drawn as flat buttons in a popover. (GTK's PopoverMenu puts its items in
+        // a scroll window that cut off the last item in this setup.)
+        type Item = (&'static str, Box<dyn Fn(&ProjectTree)>);
+        let mut open: Vec<Item> = Vec::new();
+        let mut make: Vec<Item> = Vec::new();
+        let mut danger: Vec<Item> = Vec::new();
         if is_root {
-            let (p, m) = (path.clone(), me.clone());
-            add("Unload", Box::new(move || if let Some(me) = m.upgrade() { (me.callbacks.unload_project)(p.clone()) }));
+            let p = path.clone();
+            open.push(("Unload", Box::new(move |t| (t.callbacks.unload_project)(p.clone()))));
         }
         if is_file {
-            let (p, r, m) = (path.clone(), root.clone(), me.clone());
-            add("Open", Box::new(move || if let Some(me) = m.upgrade() { (me.callbacks.open_file)(r.clone(), p.clone()) }));
-            let (p, r, m) = (path.clone(), root.clone(), me.clone());
-            add("Edit in $EDITOR", Box::new(move || if let Some(me) = m.upgrade() { (me.callbacks.edit_file)(r.clone(), p.clone()) }));
+            let (p, r) = (path.clone(), root.clone());
+            open.push(("Open", Box::new(move |t| (t.callbacks.open_file)(r.clone(), p.clone()))));
+            let (p, r) = (path.clone(), root.clone());
+            open.push(("Edit in Editor", Box::new(move |t| (t.callbacks.edit_file)(r.clone(), p.clone()))));
             if is_markdown(&path) {
-                let (p, r, m) = (path.clone(), root.clone(), me.clone());
-                add("Open in window", Box::new(move || if let Some(me) = m.upgrade() { (me.callbacks.open_in_window)(r.clone(), p.clone()) }));
-                let (p, m) = (path.clone(), me.clone());
-                add("Pin", Box::new(move || if let Some(me) = m.upgrade() { (me.callbacks.pin_file)(p.clone()) }));
+                let (p, r) = (path.clone(), root.clone());
+                open.push(("Open in Window", Box::new(move |t| (t.callbacks.open_in_window)(r.clone(), p.clone()))));
+                let p = path.clone();
+                open.push(("Pin", Box::new(move |t| (t.callbacks.pin_file)(p.clone()))));
             }
         }
         if let Some(dir) = folder_for_new(row) {
-            for (label, kind) in [("New file…", EntryKind::File), ("New folder…", EntryKind::Folder)] {
-                let (d, m) = (dir.clone(), me.clone());
-                add(label, Box::new(move || if let Some(me) = m.upgrade() { (me.callbacks.new_entry)(d.clone(), kind) }));
+            let d = dir.clone();
+            make.push(("New File\u{2026}", Box::new(move |t| t.begin_new(&d, EntryKind::File))));
+            make.push(("New Folder\u{2026}", Box::new(move |t| t.begin_new(&dir, EntryKind::Folder))));
+        }
+        if !is_root {
+            let p = path.clone();
+            danger.push(("Move to Trash", Box::new(move |t| (t.callbacks.delete_entry)(p.clone()))));
+        }
+
+        let popover = Popover::new();
+        popover.add_css_class("menu");
+        let menu = GBox::new(Orientation::Vertical, 0);
+        let me = Rc::downgrade(self);
+        for section in [open, make, danger].into_iter().filter(|s| !s.is_empty()) {
+            if menu.first_child().is_some() {
+                menu.append(&gtk4::Separator::new(Orientation::Horizontal));
+            }
+            for (label, run) in section {
+                let b = Button::with_label(label);
+                b.set_has_frame(false);
+                b.add_css_class("menu-item");
+                if let Some(l) = b.child().and_downcast::<Label>() {
+                    l.set_xalign(0.0);
+                }
+                let (p, me) = (popover.clone(), me.clone());
+                b.connect_clicked(move |_| {
+                    p.popdown();
+                    if let Some(me) = me.upgrade() {
+                        run(&me);
+                    }
+                });
+                menu.append(&b);
             }
         }
         if menu.first_child().is_none() {
             return;
         }
         popover.set_child(Some(&menu));
-        popover.connect_closed(|p| p.unparent());
+        popover.set_parent(widget);
+        popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+        popover.set_has_arrow(false);
+        popover.set_halign(gtk4::Align::Start);
+        popover.connect_closed(|p| {
+            let p = p.clone();
+            glib::idle_add_local_once(move || p.unparent());
+        });
         popover.popup();
     }
 }

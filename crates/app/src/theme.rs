@@ -165,6 +165,7 @@ pub fn stylesheet(p: &Palette) -> String {
         ("{accent}", &p.accent),
         ("{selection}", &p.selection),
         ("{muted}", &p.muted),
+        ("{red}", &p.red),
     ]
     .iter()
     .fold(TEMPLATE.to_owned(), |css, (key, value)| css.replace(key, value))

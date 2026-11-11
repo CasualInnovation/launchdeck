@@ -124,7 +124,7 @@ pub fn build(app: &Application, args: &[String]) {
 
     let me = Rc::new_cyclic(|weak: &std::rc::Weak<App>| {
         // the tree reports clicks and keys through these; they reach the App through a weak handle
-        let (w1, w2, w3, w4, w5, w6, w7, w8) = (weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone());
+        let (w1, w2, w3, w4, w5, w6, w7, w8, w9) = (weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone());
         let tree = ProjectTree::new(tree::Callbacks {
             select_project: Box::new(move |p| {
                 if let Some(me) = w1.upgrade() {
@@ -156,9 +156,16 @@ pub fn build(app: &Application, args: &[String]) {
                     me.pin(&file);
                 }
             }),
-            new_entry: Box::new(move |dir, kind| {
+            created: Box::new(move |root, path, kind| {
                 if let Some(me) = w8.upgrade() {
-                    me.new_entry(&dir, kind);
+                    if kind == launchdeck_core::EntryKind::File {
+                        me.edit_file(&root, &path);
+                    }
+                }
+            }),
+            delete_entry: Box::new(move |path| {
+                if let Some(me) = w9.upgrade() {
+                    me.ask_trash(&path);
                 }
             }),
             unload_project: Box::new(move |p| {
@@ -497,32 +504,32 @@ impl App {
         }
     }
 
-    /// Ask for a name and create a file or folder in `dir`. A new file opens in the editor at
-    /// once (markdown too: it is empty, so there is nothing to read yet); a new folder appears in
-    /// the tree by itself.
-    fn new_entry(self: &Rc<Self>, dir: &Path, kind: launchdeck_core::EntryKind) {
-        let Some(root) = self.ws.borrow().projects().iter().map(|p| p.path.clone()).filter(|r| dir.starts_with(r)).max_by_key(|r| r.as_os_str().len()) else { return };
-        let (title, what) = match kind {
-            launchdeck_core::EntryKind::File => ("New file", "file"),
-            launchdeck_core::EntryKind::Folder => ("New folder", "folder"),
-        };
-        let prompt = format!("New {what} in {}", dir.display());
-        let (check_dir, ok_dir) = (dir.to_path_buf(), dir.to_path_buf());
-        let me = Rc::downgrade(self);
-        dialogs::ask_name(
-            &self.window,
-            title,
-            &prompt,
-            move |name| launchdeck_core::validate_name(&check_dir, name).map(|_| ()).map_err(|e| e.to_string()),
-            move |name| {
-                let Some(me) = me.upgrade() else { return };
-                match launchdeck_core::create_entry(&ok_dir, &name, kind) {
-                    Ok(path) if kind == launchdeck_core::EntryKind::File => me.edit_file(&root, &path),
-                    Ok(_) => {}
-                    Err(e) => eprintln!("launchdeck: cannot create {name}: {e}"),
+    /// Ask, then move a file or folder to the trash (it can be restored from there).
+    fn ask_trash(self: &Rc<Self>, path: &Path) {
+        let name = file_name(path);
+        let what = if path.is_dir() { "folder and everything in it" } else { "file" };
+        let dialog = gtk4::AlertDialog::builder()
+            .message(format!("Move \u{201c}{name}\u{201d} to the trash?"))
+            .detail(format!("The {what} goes to the trash; you can restore it from there."))
+            .buttons(["Cancel", "Move to Trash"])
+            .cancel_button(0)
+            .default_button(0)
+            .build();
+        let path = path.to_path_buf();
+        let window = self.window.clone();
+        dialog.choose(Some(&self.window), gtk4::gio::Cancellable::NONE, move |answer| {
+            if answer == Ok(1) {
+                if let Err(e) = gtk4::gio::File::for_path(&path).trash(gtk4::gio::Cancellable::NONE) {
+                    eprintln!("launchdeck: cannot move {} to the trash: {e}", path.display());
+                    // nothing was deleted: say so instead of failing silently
+                    gtk4::AlertDialog::builder()
+                        .message("Could not move it to the trash")
+                        .detail(format!("{e}\n\nNothing was deleted."))
+                        .build()
+                        .show(Some(&window));
                 }
-            },
-        );
+            }
+        });
     }
 
     /// Fuzzy file search in the current project. The index is built off the main thread, so the

@@ -279,3 +279,14 @@ Settings button under the project list (also Ctrl+Alt+S) with Follow Omarchy / D
 - With the human's real environment in a sandboxed app: a clean file closed at once without a dialog; a modified one stayed open showing nvim's "Save changes?" prompt.
 - Resolution order: setting, `$VISUAL`, `$EDITOR`, `nano`. Settings popover has an Editor box (Enter confirms; empty means default) and shows "In use: <command> (<source>)". Saved as `editor` in `state.toml`; typing `nvim -u NONE` showed "In use: nvim -u NONE (set here)".
 - Not verified: vim, vi, helix, nano, micro (not installed here; their quit keys are from their documented behaviour) and GUI editors. The wrapper without `--inline` opens a separate terminal window and the tab would end at once.
+
+### T-18 review fixes after T-15..T-17 (2026-11-11)
+
+Human review: `docs/user-findings/post-T-17-human-review.md`.
+
+- Icon/name misalignment: the name box was top-aligned beside a centred icon; both are now centred (checked in a screenshot).
+- New file / folder is now a name box inside the tree (a placeholder row at the top of the target folder, a `FlattenListModel` of the pending row plus the folder's entries). Run: `n` on a folder created `docs/notes.md` and opened it in nvim; an existing name gave a red box; Escape removed the row; Backspace did not unload the project. Found and fixed on the way: while a folder was still loading, the list rebinds rows and the box lost focus and cancelled itself; it now takes the focus back unless focus went to another control. The old dialog is gone.
+- Delete: right-click "Move to Trash" (files and folders, never the project root) asks first and uses the desktop trash (`gio` trash), so it is recoverable. With a real mouse: right-click, the menu item and the confirm button worked and the file was in `~/.local/share/Trash` (I removed my test item and the empty Trash folder I created). Trash is not supported on `/tmp` (tmpfs): the error is shown in a dialog and nothing is deleted. Closing an editor or document tab of a file that was trashed is not done; the tab stays.
+- Menu look: Omarchy ships Nautilus with Adwaita-dark, whose menus are plain GTK popover menus with flat items. A first attempt with `GtkPopoverMenu` cut off its last item on this machine (also with no custom CSS), so the menu is a popover of flat buttons with separators styled to match. Not compared side by side with Nautilus or Chromium; Chromium draws its own menus and will always differ.
+- Not verified by the human yet (from their notes): changing the editor in the settings.
+- Not verified at all: Delete on a file that is open in a tab, folders with symlinks, trashing across mounts other than `/home`.
