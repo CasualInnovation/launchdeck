@@ -279,3 +279,68 @@ pub fn choose_markdown(parent: &impl IsA<Window>, start_dir: Option<&Path>, on_p
         }
     });
 }
+
+/// A small modal asking for a name. `check` validates as the user types (an error is shown under
+/// the box and Enter does nothing until it is fine); `on_ok` gets the accepted name.
+pub fn ask_name(
+    parent: &impl IsA<Window>,
+    title: &str,
+    prompt: &str,
+    check: impl Fn(&str) -> Result<(), String> + 'static,
+    on_ok: impl Fn(String) + 'static,
+) {
+    let win = Window::builder().transient_for(parent).modal(true).title(title).default_width(420).resizable(false).build();
+    let heading = Label::builder().label(prompt).xalign(0.0).css_classes(["dim-label", "caption"]).build();
+    let entry = gtk4::Entry::builder().hexpand(true).build();
+    let error = Label::builder().xalign(0.0).css_classes(["dim-label", "caption"]).build();
+    let root = GBox::new(Orientation::Vertical, 8);
+    for w in [heading.upcast_ref::<gtk4::Widget>(), entry.upcast_ref(), error.upcast_ref()] {
+        root.append(w);
+    }
+    for set in [GBox::set_margin_start, GBox::set_margin_end, GBox::set_margin_top, GBox::set_margin_bottom] {
+        set(&root, 12);
+    }
+    win.set_child(Some(&root));
+    let check = Rc::new(check);
+    let verdict = {
+        let (check, error) = (check.clone(), error.clone());
+        move |text: &str| match (text.trim().is_empty(), check(text)) {
+            (true, _) => {
+                error.set_text("");
+                false
+            }
+            (false, Ok(())) => {
+                error.set_text("");
+                true
+            }
+            (false, Err(e)) => {
+                error.set_text(&e);
+                false
+            }
+        }
+    };
+    let live = verdict.clone();
+    entry.connect_changed(move |e| {
+        live(&e.text());
+    });
+    let w = win.clone();
+    entry.connect_activate(move |e| {
+        let text = e.text().to_string();
+        if verdict(&text) {
+            w.close();
+            on_ok(text);
+        }
+    });
+    let keys = EventControllerKey::new();
+    let w = win.clone();
+    keys.connect_key_pressed(move |_, key, _, _| {
+        if key == gdk::Key::Escape {
+            w.close();
+            return gtk4::glib::Propagation::Stop;
+        }
+        gtk4::glib::Propagation::Proceed
+    });
+    win.add_controller(keys);
+    win.present();
+    entry.grab_focus();
+}

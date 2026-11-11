@@ -4,6 +4,7 @@
 //! The package is named `launchdeck-core` because a crate called `core` clashes with the standard
 //! library's `core`.
 
+mod create;
 mod files;
 mod fuzzy;
 mod git;
@@ -11,6 +12,7 @@ mod launch;
 mod state;
 mod workspace;
 
+pub use create::{create_entry, validate_name, CreateError, EntryKind};
 pub use files::{list_project_files, ProjectIgnore};
 pub use fuzzy::{fuzzy_rank, fuzzy_score};
 pub use git::{current_branch, git_dir, Branch};

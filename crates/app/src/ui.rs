@@ -94,7 +94,7 @@ pub fn build(app: &Application, args: &[String]) {
 
     let me = Rc::new_cyclic(|weak: &std::rc::Weak<App>| {
         // the tree reports clicks and keys through these; they reach the App through a weak handle
-        let (w1, w2, w3, w4, w5, w6, w7) = (weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone());
+        let (w1, w2, w3, w4, w5, w6, w7, w8) = (weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone());
         let tree = ProjectTree::new(tree::Callbacks {
             select_project: Box::new(move |p| {
                 if let Some(me) = w1.upgrade() {
@@ -124,6 +124,11 @@ pub fn build(app: &Application, args: &[String]) {
             pin_file: Box::new(move |file| {
                 if let Some(me) = w5.upgrade() {
                     me.pin(&file);
+                }
+            }),
+            new_entry: Box::new(move |dir, kind| {
+                if let Some(me) = w8.upgrade() {
+                    me.new_entry(&dir, kind);
                 }
             }),
             unload_project: Box::new(move |p| {
@@ -442,6 +447,34 @@ impl App {
         if let Some(view) = self.views.borrow().get(root).cloned() {
             view.edit_file(file);
         }
+    }
+
+    /// Ask for a name and create a file or folder in `dir`. A new file opens in the editor at
+    /// once (markdown too: it is empty, so there is nothing to read yet); a new folder appears in
+    /// the tree by itself.
+    fn new_entry(self: &Rc<Self>, dir: &Path, kind: launchdeck_core::EntryKind) {
+        let Some(root) = self.ws.borrow().projects().iter().map(|p| p.path.clone()).filter(|r| dir.starts_with(r)).max_by_key(|r| r.as_os_str().len()) else { return };
+        let (title, what) = match kind {
+            launchdeck_core::EntryKind::File => ("New file", "file"),
+            launchdeck_core::EntryKind::Folder => ("New folder", "folder"),
+        };
+        let prompt = format!("New {what} in {}", dir.display());
+        let (check_dir, ok_dir) = (dir.to_path_buf(), dir.to_path_buf());
+        let me = Rc::downgrade(self);
+        dialogs::ask_name(
+            &self.window,
+            title,
+            &prompt,
+            move |name| launchdeck_core::validate_name(&check_dir, name).map(|_| ()).map_err(|e| e.to_string()),
+            move |name| {
+                let Some(me) = me.upgrade() else { return };
+                match launchdeck_core::create_entry(&ok_dir, &name, kind) {
+                    Ok(path) if kind == launchdeck_core::EntryKind::File => me.edit_file(&root, &path),
+                    Ok(_) => {}
+                    Err(e) => eprintln!("launchdeck: cannot create {name}: {e}"),
+                }
+            },
+        );
     }
 
     /// Fuzzy file search in the current project. The index is built off the main thread, so the

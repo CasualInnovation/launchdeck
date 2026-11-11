@@ -15,7 +15,7 @@ use gtk4::{
     Image, Label, ListItem, ListView, Orientation, Popover, SignalListItemFactory, SingleSelection, SortListModel, TreeExpander, TreeListModel,
     TreeListRow,
 };
-use launchdeck_core::ProjectIgnore;
+use launchdeck_core::{EntryKind, ProjectIgnore};
 
 /// What the owner of the tree reacts to. All paths are absolute.
 pub struct Callbacks {
@@ -30,6 +30,8 @@ pub struct Callbacks {
     /// Open a markdown file in its own window: `(project root, file)`.
     pub open_in_window: Box<dyn Fn(PathBuf, PathBuf)>,
     pub pin_file: Box<dyn Fn(PathBuf)>,
+    /// Create a file or folder: `(folder to create it in, kind)`.
+    pub new_entry: Box<dyn Fn(PathBuf, EntryKind)>,
     pub unload_project: Box<dyn Fn(PathBuf)>,
 }
 
@@ -302,7 +304,7 @@ impl ProjectTree {
         let me = Rc::downgrade(self);
         keys.connect_key_pressed(move |_, key, _, state| {
             let Some(me) = me.upgrade() else { return glib::Propagation::Proceed };
-            if !state.is_empty() {
+            if !(state - gdk::ModifierType::SHIFT_MASK).is_empty() {
                 return glib::Propagation::Proceed;
             }
             let Some(row) = me.selection.selected_item().and_downcast::<TreeListRow>() else { return glib::Propagation::Proceed };
@@ -313,6 +315,12 @@ impl ProjectTree {
                     if let Some(parent) = row.parent() {
                         let pos = parent.position();
                         me.selection.set_selected(pos);
+                    }
+                }
+                gdk::Key::n | gdk::Key::N => {
+                    let kind = if key == gdk::Key::N { EntryKind::Folder } else { EntryKind::File };
+                    if let Some(dir) = folder_for_new(&row) {
+                        (me.callbacks.new_entry)(dir, kind);
                     }
                 }
                 gdk::Key::p => {
@@ -394,12 +402,28 @@ impl ProjectTree {
                 add("Pin", Box::new(move || if let Some(me) = m.upgrade() { (me.callbacks.pin_file)(p.clone()) }));
             }
         }
+        if let Some(dir) = folder_for_new(row) {
+            for (label, kind) in [("New file…", EntryKind::File), ("New folder…", EntryKind::Folder)] {
+                let (d, m) = (dir.clone(), me.clone());
+                add(label, Box::new(move || if let Some(me) = m.upgrade() { (me.callbacks.new_entry)(d.clone(), kind) }));
+            }
+        }
         if menu.first_child().is_none() {
             return;
         }
         popover.set_child(Some(&menu));
         popover.connect_closed(|p| p.unparent());
         popover.popup();
+    }
+}
+
+/// Where "new file / folder" on this row creates things: the folder itself, or a file's folder.
+fn folder_for_new(row: &TreeListRow) -> Option<PathBuf> {
+    let path = path_of_row(row)?;
+    if row.is_expandable() || row.depth() == 0 {
+        path.is_dir().then_some(path)
+    } else {
+        path.parent().map(Path::to_path_buf)
     }
 }
 

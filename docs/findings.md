@@ -263,3 +263,8 @@ Fixes 2, 3 and 6 are verified by build and unit tests only; the middle-click and
 
 - Closing an editor tab asked every time. Now the editor is asked to quit with its own keys (`Esc :q` for nvim/vim/vi/helix, Ctrl+X for nano, Ctrl+Q for micro), so a clean file closes at once and a modified one shows the editor's own prompt (verified with nvim: clean closes, modified shows "Save changes?"). Unknown editors still get the confirm dialog. Limitation: it relies on the editor being in normal mode and on its quit sequence; T-17 should verify each editor.
 - "A third Ctrl+Alt+E does nothing": not reproduced. Scripted presses (nvim and `less`, modifiers released and held, 4 presses) toggled edit/read every time. Needs the exact steps from the human.
+- Detail from the human: the failure is specifically the second switch from preview to edit; the Ctrl+Alt keys must be released and pressed again first. Parked, to revisit after T-15..T-17.
+
+### T-15 new file / folder (2026-11-11)
+
+`launchdeck-core::create_entry` / `validate_name` (3 new tests, 32 in total). The sidebar's right-click menu and `n` / `Shift+N` open a name dialog that shows errors while typing ("That already exists."). Run with a sandbox project: `n` on the project row, typed `sub/made.md`, Enter created `sub/made.md` and opened it in nvim; an existing name showed the error and did nothing. The new-folder path and the mouse menu were not exercised.

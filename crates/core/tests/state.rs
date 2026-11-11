@@ -421,3 +421,43 @@ mod files {
         assert!(list_project_files(Path::new("/definitely/not/here"), 10).is_empty());
     }
 }
+
+mod create {
+    use launchdeck_core::{create_entry, CreateError, EntryKind};
+
+    fn tmp(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("launchdeck-create-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn creates_a_file_and_a_folder() {
+        let d = tmp("basic");
+        let f = create_entry(&d, "notes.md", EntryKind::File).unwrap();
+        assert!(f.is_file());
+        let dir = create_entry(&d, "docs", EntryKind::Folder).unwrap();
+        assert!(dir.is_dir());
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn nested_names_create_missing_folders() {
+        let d = tmp("nested");
+        let f = create_entry(&d, "a/b/new.md", EntryKind::File).unwrap();
+        assert!(f.is_file() && d.join("a/b").is_dir());
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn rejects_bad_and_existing_names_without_touching_anything() {
+        let d = tmp("bad");
+        std::fs::write(d.join("here.md"), "keep").unwrap();
+        for (name, err) in [("", CreateError::Empty), ("   ", CreateError::Empty), ("../x", CreateError::NotRelative), ("/etc/x", CreateError::NotRelative), ("a//b", CreateError::NotRelative), (".", CreateError::NotRelative), ("here.md", CreateError::Exists)] {
+            assert_eq!(create_entry(&d, name, EntryKind::File), Err(err), "{name:?}");
+        }
+        assert_eq!(std::fs::read_to_string(d.join("here.md")).unwrap(), "keep");
+        std::fs::remove_dir_all(&d).ok();
+    }
+}
