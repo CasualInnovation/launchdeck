@@ -18,6 +18,8 @@ pub struct ProjectView {
     notebook: Notebook,
     /// The first tab; created when the project is first shown.
     main: RefCell<Option<TerminalView>>,
+    /// Set once the "folder not found" notice replaces the terminal tab.
+    missing_shown: Cell<bool>,
     /// Whether the first tab is currently running a plain shell (so its exit is final).
     main_is_shell: Cell<bool>,
     extra_tabs: Cell<u32>,
@@ -35,6 +37,7 @@ impl ProjectView {
             path: path.to_path_buf(),
             notebook: Notebook::new(),
             main: RefCell::new(None),
+            missing_shown: Cell::new(false),
             main_is_shell: Cell::new(false),
             extra_tabs: Cell::new(0),
             docs: RefCell::new(HashMap::new()),
@@ -86,6 +89,21 @@ impl ProjectView {
     /// session, else start a new one, else a shell when `claude` is not installed.
     pub fn ensure_started(self: &Rc<Self>) {
         if self.main.borrow().is_some() {
+            return;
+        }
+        if !self.path.is_dir() {
+            // the folder was moved or deleted: say so instead of failing to start a terminal
+            if !self.missing_shown.replace(true) {
+                let note = Label::builder()
+                    .label(format!("This folder no longer exists:\n{}\n\nUnload it with the \u{d7} button or the Delete key in the sidebar.", self.path.display()))
+                    .justify(gtk4::Justification::Center)
+                    .wrap(true)
+                    .wrap_mode(gtk4::pango::WrapMode::WordChar)
+                    .max_width_chars(60)
+                    .css_classes(["dim-label"])
+                    .build();
+                self.notebook.insert_page(&note, Some(&tab_label("terminal", None::<fn()>)), Some(0));
+            }
             return;
         }
         let dir = self.path.to_string_lossy().into_owned();

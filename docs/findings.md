@@ -2,6 +2,25 @@
 
 Evidence and learnings recorded as the prototype progresses. Newest first within each section.
 
+## T-09: add, pin, unload and reload (2026-11-11)
+
+Verified in the app with a throwaway projects folder (`LAUNCHDECK_PROJECTS_DIR`), a sandbox state dir and a probe command that records its pid and keeps ticking:
+- `launchdeck <folder> <file.md> <other.txt>` adds the folder as a selected project, pins the markdown file and prints a warning for the rest; the state file was written at once.
+- Ctrl+Alt+N opens the project chooser (fuzzy list of folders under `~/Projects`, Browse button for anywhere else); typing `p2` and Enter added `p2` and selected it. Ctrl+Alt+M opens the system file chooser (an `xdg-desktop-portal-gtk` window titled "Pin a markdown file") filtered to markdown.
+- Delete in the project list unloaded `p1`: it left the window and `state.toml`, but its terminal process kept running (ticks 57 to 63 while unloaded, still one pid). Reloading it from the chooser put it back at its old position (index 0) with the same terminal (still one pid), as the vision asks ("unload only removes it from the view").
+- Delete in the pinned list unpinned a file. Closing the window saved the window size, and a restart restored projects, pins, selection and size.
+- A project folder and a pinned file that no longer exist are shown dimmed with "(not found)"; opening the project shows a notice instead of a terminal; the app did not crash.
+- Also seen by accident: with a real `claude` command in the project terminal, Claude Code's folder-trust screen rendered correctly in the app's VTE terminal in the Omarchy colours (nothing was sent to it; the process was killed).
+
+Decisions:
+- Unloaded projects stay in memory ("parked") with their terminals and tabs until the app exits; they are offered in the chooser marked "unloaded, terminals still running". This matches the vision's note that a cleanup tool for inactive projects can come later. A reload after a restart appends at the end, because only the active list is saved.
+- Fuzzy matching lives in `launchdeck-core` (`fuzzy_score`, `fuzzy_rank`, 4 tests) so T-10's quick-open reuses it; `Workspace::open_path` (command-line handling) has 2 tests.
+- Every row has a button to remove it (unload or unpin) and the keyboard equivalent is Delete.
+
+Not verified: mouse use of the new buttons and the real double-click (virtual-mouse clicks on rows were unreliable in earlier tests; keyboard paths were used), and the Browse folder chooser (a portal window like the file chooser).
+
+Mistake to avoid: one screenshot of the whole desktop was taken by accident (it captured other windows); it was deleted unread by the tools. Screenshots must use the app window's geometry only.
+
 ## T-08: markdown read-mode tab (2026-11-11)
 
 Verified end to end in the app (throwaway project and state dir, keys by `wtype`, clicks by a virtual mouse, screenshots by `grim`, memory as PSS from `/proc`). Debug build.

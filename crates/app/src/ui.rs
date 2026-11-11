@@ -8,11 +8,12 @@ use std::time::Instant;
 
 use gtk4::prelude::*;
 use gtk4::{
-    gdk, glib, Application, ApplicationWindow, Box as GBox, EventControllerKey, Label, ListBox, ListBoxRow,
+    gdk, glib, Application, ApplicationWindow, Box as GBox, Button, EventControllerKey, Label, ListBox, ListBoxRow,
     Orientation, Paned, ScrolledWindow, SelectionMode, Stack,
 };
-use launchdeck_core::{WindowState, Workspace};
+use launchdeck_core::{Opened, WindowState, Workspace};
 
+use crate::dialogs::{self, Candidate, CandidateState};
 use crate::project::ProjectView;
 
 const DEFAULT_SIZE: (i32, i32) = (1200, 800);
@@ -29,13 +30,28 @@ struct App {
     /// One view per active project, kept alive while the project stays active so switching
     /// projects only swaps widgets and never restarts a terminal.
     views: RefCell<HashMap<PathBuf, Rc<ProjectView>>>,
+    /// Views of projects that were unloaded: out of the window but with their terminals and tabs
+    /// still alive, so reloading a project in the same session brings everything back.
+    parked: RefCell<HashMap<PathBuf, Rc<ProjectView>>>,
+    /// Where each unloaded project was in the list, for reloading it in place.
+    unload_positions: RefCell<HashMap<PathBuf, usize>>,
     /// Set while the lists are being changed from code, to ignore selection signals.
     syncing: Cell<bool>,
     timing: bool,
 }
 
-pub fn build(app: &Application) {
-    let ws = launchdeck_core::load();
+pub fn build(app: &Application, args: &[String]) {
+    let mut ws = launchdeck_core::load();
+    let mut changed = false;
+    for arg in args {
+        match ws.open_path(arg) {
+            Opened::Project { added } | Opened::Pin { added } => changed |= added,
+            Opened::Ignored(why) => eprintln!("launchdeck: {why}"),
+        }
+    }
+    if !args.is_empty() {
+        changed = true; // opening a folder also selects it
+    }
     let (w, h) = ws.window.map_or(DEFAULT_SIZE, |s| (s.width, s.height));
 
     let pins_list = new_list();
@@ -45,10 +61,12 @@ pub fn build(app: &Application) {
     stack.set_hexpand(true);
     stack.set_vexpand(true);
 
+    let pin_button = section_button("Pin a markdown file (Ctrl+Alt+M)");
+    let add_button = section_button("Add a project (Ctrl+Alt+N)");
     let sidebar = GBox::new(Orientation::Vertical, 0);
-    sidebar.append(&section_title("PINNED FILES"));
+    sidebar.append(&section_title("PINNED FILES", &pin_button));
     sidebar.append(&scrolled(&pins_list, 120));
-    sidebar.append(&section_title("PROJECTS"));
+    sidebar.append(&section_title("PROJECTS", &add_button));
     sidebar.append(&scrolled(&projects_list, 200));
     sidebar.set_width_request(SIDEBAR_WIDTH);
 
@@ -83,10 +101,29 @@ pub fn build(app: &Application) {
         header,
         stack,
         views: RefCell::new(HashMap::new()),
+        parked: RefCell::new(HashMap::new()),
+        unload_positions: RefCell::new(HashMap::new()),
         syncing: Cell::new(false),
         timing: std::env::var_os("LAUNCHDECK_TIMING").is_some(),
     });
+    {
+        let weak = Rc::downgrade(&me);
+        pin_button.connect_clicked(move |_| {
+            if let Some(me) = weak.upgrade() {
+                me.ask_pin_file();
+            }
+        });
+        let weak = Rc::downgrade(&me);
+        add_button.connect_clicked(move |_| {
+            if let Some(me) = weak.upgrade() {
+                me.ask_add_project();
+            }
+        });
+    }
     me.stack.add_named(&empty_page(), Some(EMPTY_PAGE));
+    if changed {
+        me.save();
+    }
     me.rebuild();
     me.connect_signals();
     window.present();
@@ -105,31 +142,47 @@ impl App {
                 self.pins_list.append(&hint_row("No pinned files"));
             }
             for pin in ws.pins() {
-                self.pins_list.append(&item_row(&file_name(&pin.path), &parent_display(&pin.path)));
+                let missing = !pin.path.is_file();
+                let (weak, path) = (Rc::downgrade(self), pin.path.clone());
+                self.pins_list.append(&item_row(&file_name(&pin.path), &parent_display(&pin.path), missing, "Unpin", move || {
+                    if let Some(me) = weak.upgrade() {
+                        me.unpin(&path);
+                    }
+                }));
             }
             clear(&self.projects_list);
             if ws.projects().is_empty() {
                 self.projects_list.append(&hint_row("No active projects"));
             }
             for project in ws.projects() {
-                self.projects_list.append(&item_row(&project.name(), &parent_display(&project.path)));
+                let missing = !project.path.is_dir();
+                let (weak, path) = (Rc::downgrade(self), project.path.clone());
+                self.projects_list.append(&item_row(&project.name(), &parent_display(&project.path), missing, "Unload (keeps its terminals running)", move || {
+                    if let Some(me) = weak.upgrade() {
+                        me.unload(&path);
+                    }
+                }));
             }
 
             let mut views = self.views.borrow_mut();
+            // unloaded projects leave the window but keep running (parked)
             views.retain(|path, view| {
                 let keep = ws.projects().iter().any(|p| &p.path == path);
                 if !keep {
                     self.stack.remove(view.widget());
+                    self.parked.borrow_mut().insert(path.clone(), view.clone());
                 }
                 keep
             });
             for project in ws.projects() {
                 views.entry(project.path.clone()).or_insert_with(|| {
-                    let me = Rc::downgrade(self);
-                    let view = ProjectView::new(&project.path, move || {
-                        if let Some(me) = me.upgrade() {
-                            me.update_header();
-                        }
+                    let view = self.parked.borrow_mut().remove(&project.path).unwrap_or_else(|| {
+                        let me = Rc::downgrade(self);
+                        ProjectView::new(&project.path, move || {
+                            if let Some(me) = me.upgrade() {
+                                me.update_header();
+                            }
+                        })
                     });
                     self.stack.add_named(view.widget(), Some(&project.path.to_string_lossy()));
                     view
@@ -237,6 +290,24 @@ impl App {
         if state.contains(ctrl_alt) {
             return self.on_ctrl_alt(key);
         }
+        if state.is_empty() && matches!(key, gdk::Key::Delete | gdk::Key::BackSpace) {
+            // in the sidebar lists, Delete unloads a project or unpins a file
+            if let Some(i) = Self::focused_row(&self.projects_list) {
+                let path = self.ws.borrow().projects().get(i).map(|p| p.path.clone());
+                if let Some(path) = path {
+                    self.unload(&path);
+                    return glib::Propagation::Stop;
+                }
+            }
+            if let Some(i) = Self::focused_row(&self.pins_list) {
+                let path = self.ws.borrow().pins().get(i).map(|p| p.path.clone());
+                if let Some(path) = path {
+                    self.unpin(&path);
+                    return glib::Propagation::Stop;
+                }
+            }
+            return glib::Propagation::Proceed;
+        }
         if state.contains(ctrl_shift) && !state.contains(gdk::ModifierType::ALT_MASK) {
             match key.to_lower() {
                 gdk::Key::t => {
@@ -305,6 +376,8 @@ impl App {
                     v.step_tab(if key == gdk::Key::Left { -1 } else { 1 });
                 }
             }
+            gdk::Key::n => self.ask_add_project(),
+            gdk::Key::m => self.ask_pin_file(),
             gdk::Key::f => {
                 // focus the pinned files (not Ctrl+Alt+P: fcitx5 uses it to toggle preedit); arrow keys move, Enter opens the file
                 if let Some(row) = self.pins_list.row_at_index(0).filter(|r| r.is_selectable()) {
@@ -324,6 +397,101 @@ impl App {
             _ => return glib::Propagation::Proceed,
         }
         glib::Propagation::Stop
+    }
+
+    fn ask_add_project(self: &Rc<Self>) {
+        let ws = self.ws.borrow();
+        let parked = self.parked.borrow();
+        let state_of = |path: &Path| {
+            if ws.projects().iter().any(|p| p.path == path) {
+                CandidateState::Active
+            } else if parked.contains_key(path) {
+                CandidateState::Unloaded
+            } else {
+                CandidateState::Available
+            }
+        };
+        let mut candidates: Vec<Candidate> = dialogs::list_folders(&dialogs::projects_dir())
+            .into_iter()
+            .map(|path| Candidate { state: state_of(&path), path })
+            .collect();
+        // unloaded projects from elsewhere (added with Browse) are offered too
+        for path in parked.keys() {
+            if !candidates.iter().any(|c| &c.path == path) {
+                candidates.push(Candidate { path: path.clone(), state: CandidateState::Unloaded });
+            }
+        }
+        drop((ws, parked));
+        let me = Rc::downgrade(self);
+        dialogs::choose_project(&self.window, candidates, move |path| {
+            if let Some(me) = me.upgrade() {
+                me.add_project(&path);
+            }
+        });
+    }
+
+    fn ask_pin_file(self: &Rc<Self>) {
+        let start = self.ws.borrow().selected().map(|p| p.path.clone());
+        let me = Rc::downgrade(self);
+        dialogs::choose_markdown(&self.window, start.as_deref(), move |path| {
+            if let Some(me) = me.upgrade() {
+                me.pin(&path);
+            }
+        });
+    }
+
+    /// Add (or reload) a project and go into it. A reloaded project returns to the position it
+    /// was unloaded from.
+    fn add_project(self: &Rc<Self>, path: &Path) {
+        let index = self.unload_positions.borrow_mut().remove(path);
+        {
+            let mut ws = self.ws.borrow_mut();
+            match index {
+                Some(i) => ws.load_project_at(path, i),
+                None => ws.load_project(path),
+            };
+            ws.select(path);
+        }
+        self.save();
+        self.rebuild();
+        self.focus_viewport();
+    }
+
+    fn pin(self: &Rc<Self>, path: &Path) {
+        if self.ws.borrow_mut().add_pin(path) {
+            self.save();
+            self.rebuild();
+        }
+    }
+
+    fn unpin(self: &Rc<Self>, path: &Path) {
+        if self.ws.borrow_mut().remove_pin(path) {
+            self.save();
+            self.rebuild();
+        }
+    }
+
+    /// Remove a project from the window. Its terminals keep running and no files are touched; a
+    /// later reload (same session) brings the same terminals back at the same position.
+    fn unload(self: &Rc<Self>, path: &Path) {
+        let index = self.ws.borrow_mut().unload_project(path);
+        if let Some(i) = index {
+            self.unload_positions.borrow_mut().insert(path.to_path_buf(), i);
+            self.save();
+            self.rebuild();
+        }
+    }
+
+    /// Index of the focused row of a sidebar list, if the focus is inside it.
+    fn focused_row(list: &ListBox) -> Option<usize> {
+        let mut i = 0;
+        while let Some(row) = list.row_at_index(i) {
+            if row.has_focus() || row.focus_child().is_some() {
+                return Some(i as usize);
+            }
+            i += 1;
+        }
+        None
     }
 
     /// Select a project and show it; `enter` also moves keyboard focus into its terminal.
@@ -373,27 +541,49 @@ fn scrolled(list: &ListBox, min_height: i32) -> ScrolledWindow {
     sw
 }
 
-fn section_title(text: &str) -> Label {
-    let l = Label::builder().label(text).xalign(0.0).css_classes(["caption-heading"]).build();
-    l.set_margin_start(12);
-    l.set_margin_top(10);
-    l.set_margin_bottom(4);
-    l
+fn section_title(text: &str, button: &Button) -> GBox {
+    let l = Label::builder().label(text).xalign(0.0).hexpand(true).css_classes(["caption-heading"]).build();
+    let b = GBox::new(Orientation::Horizontal, 0);
+    b.append(&l);
+    b.append(button);
+    b.set_margin_start(12);
+    b.set_margin_end(6);
+    b.set_margin_top(6);
+    b.set_margin_bottom(2);
+    b
 }
 
-fn item_row(title: &str, subtitle: &str) -> ListBoxRow {
-    let b = GBox::new(Orientation::Vertical, 0);
-    b.append(&Label::builder().label(title).xalign(0.0).ellipsize(gtk4::pango::EllipsizeMode::End).build());
-    b.append(
-        &Label::builder()
-            .label(subtitle)
-            .xalign(0.0)
-            .css_classes(["dim-label", "caption"])
-            .ellipsize(gtk4::pango::EllipsizeMode::Start)
-            .build(),
-    );
+fn section_button(tooltip: &str) -> Button {
+    let b = Button::from_icon_name("list-add-symbolic");
+    b.set_has_frame(false);
+    b.set_tooltip_text(Some(tooltip));
+    b
+}
+
+/// A sidebar row: title, a dimmer second line, and a button on the right that removes it. A
+/// path that no longer exists is dimmed and says so.
+fn item_row(title: &str, subtitle: &str, missing: bool, remove_tip: &str, on_remove: impl Fn() + 'static) -> ListBoxRow {
+    let text = GBox::new(Orientation::Vertical, 0);
+    let title = if missing { format!("{title}  (not found)") } else { title.to_owned() };
+    let t = Label::builder().label(title).xalign(0.0).hexpand(true).ellipsize(gtk4::pango::EllipsizeMode::End).build();
+    let s = Label::builder().label(subtitle).xalign(0.0).css_classes(["dim-label", "caption"]).ellipsize(gtk4::pango::EllipsizeMode::Start).build();
+    if missing {
+        t.add_css_class("dim-label");
+    }
+    text.append(&t);
+    text.append(&s);
+    text.set_hexpand(true);
+    let remove = Button::from_icon_name("window-close-symbolic");
+    remove.set_has_frame(false);
+    remove.set_valign(gtk4::Align::Center);
+    remove.set_tooltip_text(Some(remove_tip));
+    remove.set_focusable(false);
+    remove.connect_clicked(move |_| on_remove());
+    let b = GBox::new(Orientation::Horizontal, 4);
+    b.append(&text);
+    b.append(&remove);
     b.set_margin_start(12);
-    b.set_margin_end(12);
+    b.set_margin_end(6);
     b.set_margin_top(4);
     b.set_margin_bottom(4);
     ListBoxRow::builder().child(&b).build()

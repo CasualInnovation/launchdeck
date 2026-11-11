@@ -253,3 +253,82 @@ mod git_and_sessions {
         assert_eq!(default_launch(Path::new("/p/a"), Some(&projects), "/nonexistent"), Launch::Shell);
     }
 }
+
+mod fuzzy {
+    use launchdeck_core::{fuzzy_rank, fuzzy_score};
+
+    #[test]
+    fn subsequence_and_case() {
+        assert!(fuzzy_score("ldk", "launchdeck").is_some());
+        assert!(fuzzy_score("LDK", "launchdeck").is_some());
+        assert!(fuzzy_score("kdl", "launchdeck").is_none(), "order matters");
+        assert!(fuzzy_score("xyz", "launchdeck").is_none());
+        assert_eq!(fuzzy_score("", "anything"), Some(0));
+        assert!(fuzzy_score("l d", "launchdeck").is_some(), "spaces in the query are ignored");
+    }
+
+    #[test]
+    fn ranking_prefers_prefix_consecutive_and_word_starts() {
+        let items = ["xlaunch", "launchdeck", "casual-launch", "l-a-u-n-c-h", "parts-id"];
+        let ranked = fuzzy_rank("launch", &items);
+        assert_eq!(ranked.first(), Some(&1), "prefix match first: {ranked:?}");
+        assert!(ranked.iter().position(|&i| i == 2) < ranked.iter().position(|&i| i == 3), "word start beats scattered");
+        assert!(!ranked.contains(&4), "non-matching items are dropped");
+    }
+
+    #[test]
+    fn empty_query_keeps_order_and_ties_are_stable() {
+        let items = ["b", "a", "c"];
+        assert_eq!(fuzzy_rank("", &items), [0, 1, 2]);
+        assert_eq!(fuzzy_rank("z", &items), Vec::<usize>::new());
+    }
+
+    #[test]
+    fn non_ascii_does_not_panic() {
+        assert!(fuzzy_score("é", "café-notes").is_some());
+        assert!(fuzzy_score("ß", "STRASSE").is_none() || fuzzy_score("ß", "STRASSE").is_some());
+    }
+}
+
+mod open_path {
+    use std::fs;
+
+    use launchdeck_core::{Opened, Workspace};
+
+    #[test]
+    fn folders_markdown_and_everything_else() {
+        let d = tempfile::tempdir().unwrap();
+        let proj = d.path().join("proj");
+        fs::create_dir(&proj).unwrap();
+        let md = d.path().join("notes.md");
+        fs::write(&md, "# x").unwrap();
+        let upper = d.path().join("README.MARKDOWN");
+        fs::write(&upper, "# x").unwrap();
+        let txt = d.path().join("a.txt");
+        fs::write(&txt, "x").unwrap();
+
+        let mut ws = Workspace::new();
+        assert_eq!(ws.open_path(&proj), Opened::Project { added: true });
+        assert_eq!(ws.open_path(&proj), Opened::Project { added: false });
+        assert_eq!(ws.selected().unwrap().path, proj);
+        assert_eq!(ws.open_path(&md), Opened::Pin { added: true });
+        assert_eq!(ws.open_path(&md), Opened::Pin { added: false });
+        assert_eq!(ws.open_path(&upper), Opened::Pin { added: true });
+        assert!(matches!(ws.open_path(&txt), Opened::Ignored(_)));
+        assert!(matches!(ws.open_path(d.path().join("missing")), Opened::Ignored(m) if m.contains("does not exist")));
+        assert_eq!(ws.pins().len(), 2);
+        assert_eq!(ws.projects().len(), 1);
+    }
+
+    #[test]
+    fn opening_a_second_folder_selects_it() {
+        let d = tempfile::tempdir().unwrap();
+        let (a, b) = (d.path().join("a"), d.path().join("b"));
+        fs::create_dir(&a).unwrap();
+        fs::create_dir(&b).unwrap();
+        let mut ws = Workspace::new();
+        ws.open_path(&a);
+        ws.open_path(&b);
+        assert_eq!(ws.selected().unwrap().path, b);
+    }
+}

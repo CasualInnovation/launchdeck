@@ -1,3 +1,4 @@
+mod dialogs;
 mod markdown_view;
 mod project;
 mod terminal;
@@ -14,6 +15,8 @@ fn main() -> glib::ExitCode {
         .application_id(APP_ID)
         .flags(gio::ApplicationFlags::NON_UNIQUE)
         .build();
-    app.connect_activate(ui::build);
+    // `launchdeck <folder|file.md>...` adds projects and pins; GTK itself gets no arguments
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    app.connect_activate(move |app| ui::build(app, &args));
     app.run_with_args::<&str>(&[])
 }

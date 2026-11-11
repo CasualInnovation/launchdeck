@@ -4,14 +4,16 @@
 //! The package is named `launchdeck-core` because a crate called `core` clashes with the standard
 //! library's `core`.
 
+mod fuzzy;
 mod git;
 mod launch;
 mod state;
 mod workspace;
 
+pub use fuzzy::{fuzzy_rank, fuzzy_score};
 pub use git::{current_branch, git_dir, Branch};
 pub use launch::{
     claude_projects_dir, command_exists, default_launch, has_claude_session, terminal_command, Launch,
 };
 pub use state::{load, load_from, save, save_to, state_path, WindowState};
-pub use workspace::{Pin, Project, Workspace};
+pub use workspace::{Opened, Pin, Project, Workspace};

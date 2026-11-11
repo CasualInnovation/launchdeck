@@ -35,6 +35,17 @@ pub struct Workspace {
     pub window: Option<WindowState>,
 }
 
+/// What `Workspace::open_path` did with a command-line argument.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Opened {
+    /// A folder: added to the active projects (or already there) and selected.
+    Project { added: bool },
+    /// A markdown file: pinned (or already pinned).
+    Pin { added: bool },
+    /// Neither: the reason, for a warning.
+    Ignored(String),
+}
+
 /// Make a path absolute without touching the file system (no symlink resolution).
 fn absolute(path: &Path) -> PathBuf {
     std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
@@ -74,6 +85,26 @@ impl Workspace {
         let before = self.pins.len();
         self.pins.retain(|p| p.path != path);
         self.pins.len() != before
+    }
+
+    /// Handle a path given on the command line: a folder becomes an active, selected project, a
+    /// markdown file (`.md` or `.markdown`) becomes a pin, anything else is ignored.
+    pub fn open_path(&mut self, path: impl AsRef<Path>) -> Opened {
+        let path = absolute(path.as_ref());
+        if path.is_dir() {
+            let added = self.load_project(&path);
+            self.select(&path);
+            Opened::Project { added }
+        } else if path.is_file() {
+            let is_md = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"));
+            if is_md {
+                Opened::Pin { added: self.add_pin(&path) }
+            } else {
+                Opened::Ignored(format!("{} is not a folder or a markdown file", path.display()))
+            }
+        } else {
+            Opened::Ignored(format!("{} does not exist", path.display()))
+        }
     }
 
     /// Add a project to the active list (load). Returns false if it is already there. The first
