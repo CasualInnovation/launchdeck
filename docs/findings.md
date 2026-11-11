@@ -2,6 +2,25 @@
 
 Evidence and learnings recorded as the prototype progresses. Newest first within each section.
 
+## T-11: pop-out window (2026-11-11)
+
+Verified in the app (debug build, Hyprland 0.56, throwaway project with two pinned documents):
+- Ctrl+Alt+W on a document tab (or the "Pop out" button) moves the document into its own window: `hyprctl clients` shows a second toplevel of class `dev.launchdeck.Launchdeck`, title `launchdeck: a.md`, `floating: false`, `xwayland: false`, tiled next to the main window (the two split the height). The main window keeps only its terminal tab.
+- The same widget (and its web view) is reparented, so nothing reloads: the Mermaid diagrams are still drawn and, when docked back, the document comes back at its old scroll position.
+- Appending to the file while it was in the pop-out reloaded it in place (the new text was visible at the bottom).
+- "Dock" (button or Ctrl+Alt+W from the pop-out) puts the document back into the tab bar and raises the main window; the pop-out window disappears.
+- Closing a pop-out window (Hyprland close) closes that document only; the main window and its tabs are unaffected.
+- `w` on a focused pinned file, and "Open in window" in the tree's right-click menu on a markdown file, open it straight in its own window. Opening an already popped-out file raises its window.
+- Closing the main window closed the remaining pop-out and ended the app; no WebKit process was left.
+- Edit from a pop-out opens `$EDITOR` in the project's tab bar in the main window and raises it.
+
+Hyprland rules: pop-outs share the application class `dev.launchdeck.Launchdeck` with the main window, whose title is exactly `launchdeck`; pop-out titles start with `launchdeck: `. A rule can match `title:^launchdeck: ` to float or place them.
+
+Decisions and notes:
+- A project that is unloaded keeps its pop-out windows (they are separate windows of the same process); they close when the app quits.
+- The first keypress after starting a new automated `wtype` run was sometimes dropped (Ctrl+Alt+W worked on the second try); this is a property of the test harness, not the app.
+- Memory: pop-outs reuse the existing web view, so they cost nothing extra.
+
 ## T-10: project tree and quick-open (2026-11-11)
 
 Verified in the app (debug build) with two throwaway projects: `small` (nested folders, `.gitignore` with `*.log` and `build/`, plus `.git`, `node_modules`, `target`) and `big` (27,001 files: 30 folders of 400 files, one folder of 15,000 files, a README, a `node_modules`).

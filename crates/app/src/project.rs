@@ -25,6 +25,8 @@ pub struct ProjectView {
     extra_tabs: Cell<u32>,
     /// Open markdown documents by file path.
     docs: RefCell<HashMap<PathBuf, Rc<MarkdownTab>>>,
+    /// Documents shown in their own window instead of a tab.
+    popped: RefCell<HashMap<PathBuf, (Rc<MarkdownTab>, gtk4::ApplicationWindow)>>,
     branch: RefCell<Option<Branch>>,
     /// Keeps the HEAD watcher alive.
     monitor: RefCell<Option<gio::FileMonitor>>,
@@ -41,6 +43,7 @@ impl ProjectView {
             main_is_shell: Cell::new(false),
             extra_tabs: Cell::new(0),
             docs: RefCell::new(HashMap::new()),
+            popped: RefCell::new(HashMap::new()),
             branch: RefCell::new(launchdeck_core::current_branch(path)),
             monitor: RefCell::new(None),
         });
@@ -162,9 +165,15 @@ impl ProjectView {
         self.new_command_tab(&name, &argv);
     }
 
-    /// Show a markdown file in read-mode: focus its tab if it is already open, else add one.
+    /// Show a markdown file in read-mode: focus its tab (or window) if it is already open, else
+    /// add a tab.
     pub fn open_document(self: &Rc<Self>, path: &Path) {
         self.ensure_started();
+        if let Some((tab, win)) = self.popped.borrow().get(path) {
+            win.present();
+            tab.focus();
+            return;
+        }
         let existing = self.docs.borrow().get(path).cloned();
         if let Some(tab) = existing {
             if let Some(page) = self.notebook.page_num(tab.widget()) {
@@ -173,8 +182,14 @@ impl ProjectView {
                 return;
             }
         }
-        let (open_me, edit_me) = (Rc::downgrade(self), Rc::downgrade(self));
-        let tab = MarkdownTab::new(
+        let tab = self.new_tab(path);
+        self.add_doc_tab(&tab);
+        tab.focus();
+    }
+
+    fn new_tab(self: &Rc<Self>, path: &Path) -> Rc<MarkdownTab> {
+        let (open_me, edit_me, win_me) = (Rc::downgrade(self), Rc::downgrade(self), Rc::downgrade(self));
+        MarkdownTab::new(
             path,
             Callbacks {
                 open_markdown: Box::new(move |p| {
@@ -185,17 +200,126 @@ impl ProjectView {
                 edit: Box::new(move |p| {
                     if let Some(me) = edit_me.upgrade() {
                         me.edit_file(&p);
+                        // an editor tab opened from a pop-out is in the main window: bring it up
+                        if let Some(win) = me.notebook.root().and_downcast::<gtk4::Window>() {
+                            win.present();
+                        }
+                    }
+                }),
+                toggle_window: Box::new(move |p| {
+                    if let Some(me) = win_me.upgrade() {
+                        me.toggle_window(&p);
                     }
                 }),
             },
-        );
+        )
+    }
+
+    /// Append a document's widget to the tab bar and select it.
+    fn add_doc_tab(self: &Rc<Self>, tab: &Rc<MarkdownTab>) {
         let (nb, w) = (self.notebook.downgrade(), tab.widget().downgrade());
-        let name = path.file_name().map_or_else(|| "document".to_owned(), |n| n.to_string_lossy().into_owned());
+        let name = tab.path().file_name().map_or_else(|| "document".to_owned(), |n| n.to_string_lossy().into_owned());
         let label = tab_label(&name, Some(move || close_page(&nb, &w)));
+        tab.set_in_window(false);
         let page = self.notebook.append_page(tab.widget(), Some(&label));
         self.notebook.set_current_page(Some(page));
+        self.docs.borrow_mut().insert(tab.path().to_path_buf(), tab.clone());
+    }
+
+    /// Open a document directly in its own window (or raise it if it already has one).
+    pub fn open_document_in_window(self: &Rc<Self>, path: &Path) {
+        if self.popped.borrow().contains_key(path) {
+            self.open_document(path);
+            return;
+        }
+        let existing = self.docs.borrow().get(path).cloned();
+        match existing {
+            Some(_) => self.pop_out(path),
+            None => {
+                let tab = self.new_tab(path);
+                self.show_in_window(&tab);
+            }
+        }
+    }
+
+    /// Move a document between its tab and its own window.
+    pub fn toggle_window(self: &Rc<Self>, path: &Path) {
+        if self.popped.borrow().contains_key(path) {
+            self.dock(path);
+        } else {
+            self.pop_out(path);
+        }
+    }
+
+    /// Take a document out of the tab bar into its own window.
+    pub fn pop_out(self: &Rc<Self>, path: &Path) {
+        let Some(tab) = self.docs.borrow_mut().remove(path) else { return };
+        if let Some(page) = self.notebook.page_num(tab.widget()) {
+            self.notebook.remove_page(Some(page));
+        }
+        self.show_in_window(&tab);
+    }
+
+    /// Put a document's widget (not currently in any container) into a new window of the same
+    /// application. The window is a normal toplevel, so Hyprland tiles it; its class is the
+    /// application id and its title is `launchdeck: <file name>`.
+    fn show_in_window(self: &Rc<Self>, tab: &Rc<MarkdownTab>) {
+        let Some(app) = gtk4::gio::Application::default().and_downcast::<gtk4::Application>() else { return };
+        let name = tab.path().file_name().map_or_else(|| "document".to_owned(), |n| n.to_string_lossy().into_owned());
+        let win = gtk4::ApplicationWindow::builder()
+            .application(&app)
+            .title(format!("launchdeck: {name}"))
+            .default_width(900)
+            .default_height(1000)
+            .build();
+        tab.set_in_window(true);
+        win.set_child(Some(tab.widget()));
+        // Ctrl+Alt+W docks the document again (the main window's shortcuts do not reach this window)
+        let keys = gtk4::EventControllerKey::new();
+        keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        let (me_keys, path_keys) = (Rc::downgrade(self), tab.path().to_path_buf());
+        keys.connect_key_pressed(move |_, key, _, state| {
+            let want = gtk4::gdk::ModifierType::CONTROL_MASK | gtk4::gdk::ModifierType::ALT_MASK;
+            if state.contains(want) && key.to_lower() == gtk4::gdk::Key::w {
+                if let Some(me) = me_keys.upgrade() {
+                    me.dock(&path_keys);
+                }
+                return gtk4::glib::Propagation::Stop;
+            }
+            gtk4::glib::Propagation::Proceed
+        });
+        win.add_controller(keys);
+        let (me, path) = (Rc::downgrade(self), tab.path().to_path_buf());
+        win.connect_close_request(move |_| {
+            // closing the window closes the document; the main window is not affected
+            if let Some(me) = me.upgrade() {
+                me.popped.borrow_mut().remove(&path);
+            }
+            gtk4::glib::Propagation::Proceed
+        });
+        self.popped.borrow_mut().insert(tab.path().to_path_buf(), (tab.clone(), win.clone()));
+        win.present();
         tab.focus();
-        self.docs.borrow_mut().insert(path.to_path_buf(), tab);
+    }
+
+    /// Put a document from its own window back into the tab bar.
+    pub fn dock(self: &Rc<Self>, path: &Path) {
+        let Some((tab, win)) = self.popped.borrow_mut().remove(path) else { return };
+        win.set_child(None::<&Widget>);
+        win.close();
+        self.add_doc_tab(&tab);
+        if let Some(main) = self.notebook.root().and_downcast::<gtk4::Window>() {
+            main.present();
+        }
+        tab.focus();
+    }
+
+    /// Close every pop-out window of this project (the app is quitting).
+    pub fn close_windows(&self) {
+        let windows: Vec<_> = self.popped.borrow().values().map(|(_, w)| w.clone()).collect();
+        for w in windows {
+            w.close();
+        }
     }
 
     /// Close the current tab unless it is the terminal (first) tab.

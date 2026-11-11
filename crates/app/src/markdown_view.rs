@@ -50,11 +50,14 @@ pub struct Callbacks {
     pub open_markdown: Box<dyn Fn(PathBuf)>,
     /// The Edit button: open the file in `$EDITOR`.
     pub edit: Box<dyn Fn(PathBuf)>,
+    /// The Pop out / Dock button: move the document between a tab and its own window.
+    pub toggle_window: Box<dyn Fn(PathBuf)>,
 }
 
 pub struct MarkdownTab {
     path: PathBuf,
     root: GBox,
+    window_button: Button,
     view: WebView,
     base_uri: RefCell<String>,
     /// Scroll position to restore once the reloaded page is ready.
@@ -92,7 +95,10 @@ impl MarkdownTab {
             .ellipsize(gtk4::pango::EllipsizeMode::Start)
             .build();
         let edit = Button::with_label("Edit");
+        let window_button = Button::with_label("Pop out");
+        window_button.set_tooltip_text(Some("Show this document in its own window (Ctrl+Alt+W)"));
         bar.append(&title);
+        bar.append(&window_button);
         bar.append(&edit);
         let root = GBox::new(Orientation::Vertical, 0);
         root.append(&bar);
@@ -101,6 +107,7 @@ impl MarkdownTab {
         let tab = Rc::new(MarkdownTab {
             path: path.to_path_buf(),
             root,
+            window_button: window_button.clone(),
             view,
             base_uri: RefCell::new(String::new()),
             restore_scroll: Cell::new(None),
@@ -111,6 +118,8 @@ impl MarkdownTab {
 
         let p = path.to_path_buf();
         edit.connect_clicked(move |_| (callbacks.edit)(p.clone()));
+        let (p, toggle) = (path.to_path_buf(), callbacks.toggle_window);
+        window_button.connect_clicked(move |_| toggle(p.clone()));
         let open = callbacks.open_markdown;
         tab.install_policy(open);
         tab.install_ready_handler();
@@ -125,6 +134,12 @@ impl MarkdownTab {
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// The button reads "Dock" while the document is in its own window.
+    pub fn set_in_window(&self, in_window: bool) {
+        self.window_button.set_label(if in_window { "Dock" } else { "Pop out" });
+        self.window_button.set_tooltip_text(Some(if in_window { "Put this document back in the tab bar (Ctrl+Alt+W)" } else { "Show this document in its own window (Ctrl+Alt+W)" }));
     }
 
     pub fn focus(&self) {

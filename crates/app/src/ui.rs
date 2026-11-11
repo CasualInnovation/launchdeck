@@ -96,7 +96,7 @@ pub fn build(app: &Application, args: &[String]) {
 
     let me = Rc::new_cyclic(|weak: &std::rc::Weak<App>| {
         // the tree reports clicks and keys through these; they reach the App through a weak handle
-        let (w1, w2, w3, w4, w5, w6) = (weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone());
+        let (w1, w2, w3, w4, w5, w6, w7) = (weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone());
         let tree = ProjectTree::new(tree::Callbacks {
             select_project: Box::new(move |p| {
                 if let Some(me) = w1.upgrade() {
@@ -116,6 +116,11 @@ pub fn build(app: &Application, args: &[String]) {
             edit_file: Box::new(move |root, file| {
                 if let Some(me) = w4.upgrade() {
                     me.edit_file(&root, &file);
+                }
+            }),
+            open_in_window: Box::new(move |root, file| {
+                if let Some(me) = w7.upgrade() {
+                    me.open_file_in_window(&root, &file);
                 }
             }),
             pin_file: Box::new(move |file| {
@@ -275,6 +280,10 @@ impl App {
         self.window.connect_close_request(move |win| {
             me.ws.borrow_mut().window = Some(WindowState { width: win.default_width(), height: win.default_height() });
             me.save();
+            // closing the main window ends the app, and with it every pop-out window
+            for view in me.views.borrow().values().chain(me.parked.borrow().values()) {
+                view.close_windows();
+            }
             glib::Propagation::Proceed
         });
     }
@@ -285,7 +294,7 @@ impl App {
     }
 
     /// Keys (see CLAUDE.md): Ctrl+Alt+Up/Down project, Ctrl+Alt+1..9 project N, Ctrl+Alt+T
-    /// terminal tab, Ctrl+Alt+E edit the current document in $EDITOR, Ctrl+Alt+F pinned files, Ctrl+Alt+O quick-open, Ctrl+Alt+Left/Right previous/next tab, Ctrl+Alt+B sidebar focus;
+    /// terminal tab, Ctrl+Alt+E edit the current document in $EDITOR, Ctrl+Alt+W pop the current document out into its own window (and back), Ctrl+Alt+F pinned files, Ctrl+Alt+O quick-open, Ctrl+Alt+Left/Right previous/next tab, Ctrl+Alt+B sidebar focus;
     /// Ctrl+Shift+T new shell tab, Ctrl+Shift+W close tab, Ctrl+Shift+C/V copy/paste.
     fn on_key(self: &Rc<Self>, key: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
         let ctrl_alt = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK;
@@ -293,18 +302,24 @@ impl App {
         if state.contains(ctrl_alt) {
             return self.on_ctrl_alt(key);
         }
-        if state.is_empty() && matches!(key, gdk::Key::Delete | gdk::Key::BackSpace) {
-            // in the sidebar lists, Delete unloads a project or unpins a file
+        if state.is_empty() && matches!(key, gdk::Key::Delete | gdk::Key::BackSpace | gdk::Key::w) {
+            let pin_path = || Self::focused_row(&self.pins_list).and_then(|i| self.ws.borrow().pins().get(i).map(|p| p.path.clone()));
+            if key == gdk::Key::w {
+                // `w` on a pinned file opens it in its own window
+                if let (Some(pin), Some(view)) = (pin_path(), self.selected_view()) {
+                    view.open_document_in_window(&pin);
+                    return glib::Propagation::Stop;
+                }
+                return glib::Propagation::Proceed;
+            }
+            // Delete in the sidebar unloads a project or unpins a file
             if let Some(path) = self.tree.focused_project() {
                 self.unload(&path);
                 return glib::Propagation::Stop;
             }
-            if let Some(i) = Self::focused_row(&self.pins_list) {
-                let path = self.ws.borrow().pins().get(i).map(|p| p.path.clone());
-                if let Some(path) = path {
-                    self.unpin(&path);
-                    return glib::Propagation::Stop;
-                }
+            if let Some(path) = pin_path() {
+                self.unpin(&path);
+                return glib::Propagation::Stop;
             }
             return glib::Propagation::Proceed;
         }
@@ -364,6 +379,13 @@ impl App {
                     v.show_terminal_tab();
                 }
             }
+            gdk::Key::w => {
+                if let Some(v) = self.selected_view() {
+                    if let Some(doc) = v.current_document() {
+                        v.toggle_window(&doc);
+                    }
+                }
+            }
             gdk::Key::e => {
                 if let Some(v) = self.selected_view() {
                     if let Some(doc) = v.current_document() {
@@ -408,6 +430,13 @@ impl App {
             view.open_document(file);
         } else {
             view.edit_file(file);
+        }
+    }
+
+    fn open_file_in_window(self: &Rc<Self>, root: &Path, file: &Path) {
+        self.select_project(root, false);
+        if let Some(view) = self.views.borrow().get(root).cloned() {
+            view.open_document_in_window(file);
         }
     }
 

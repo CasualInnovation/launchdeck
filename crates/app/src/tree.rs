@@ -27,6 +27,8 @@ pub struct Callbacks {
     pub open_file: Box<dyn Fn(PathBuf, PathBuf)>,
     /// Edit a file in `$EDITOR`: `(project root, file)`.
     pub edit_file: Box<dyn Fn(PathBuf, PathBuf)>,
+    /// Open a markdown file in its own window: `(project root, file)`.
+    pub open_in_window: Box<dyn Fn(PathBuf, PathBuf)>,
     pub pin_file: Box<dyn Fn(PathBuf)>,
     pub unload_project: Box<dyn Fn(PathBuf)>,
 }
@@ -385,6 +387,8 @@ impl ProjectTree {
             let (p, r, m) = (path.clone(), root.clone(), me.clone());
             add("Edit in $EDITOR", Box::new(move || if let Some(me) = m.upgrade() { (me.callbacks.edit_file)(r.clone(), p.clone()) }));
             if is_markdown(&path) {
+                let (p, r, m) = (path.clone(), root.clone(), me.clone());
+                add("Open in window", Box::new(move || if let Some(me) = m.upgrade() { (me.callbacks.open_in_window)(r.clone(), p.clone()) }));
                 let (p, m) = (path.clone(), me.clone());
                 add("Pin", Box::new(move || if let Some(me) = m.upgrade() { (me.callbacks.pin_file)(p.clone()) }));
             }
