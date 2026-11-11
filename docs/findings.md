@@ -2,6 +2,34 @@
 
 Evidence and learnings recorded as the prototype progresses. Newest first within each section.
 
+## T-13: performance measurement (2026-11-11)
+
+`tools/perf.py` (procedure in `docs/performance.md`) measures the budgets in `docs/architecture.md` on the release build, in a sandbox, two full runs agreeing within noise. Result of the latest run:
+
+| Area | Measured | Budget | Result |
+|---|---|---|---|
+| Cold start to window shown (median of 3) | 154 ms (max 164) | < 300 ms | pass |
+| Cold start to first terminal output (median of 3) | 171 ms (max 181) | < 500 ms | pass |
+| Memory, app with one terminal (PSS) | 79 MB | native app < 150 MB | pass |
+| Project switch to next frame (10 switches, median / max) | 0.3 / 0.3 ms | < 50 ms | pass |
+| First visit of a project, incl. starting its terminal (4 visits, max) | 4.5 ms | < 50 ms | pass |
+| Memory, each extra terminal (PSS, from 4 more) | 0.9 MB (79 -> 83 MB) | < 40 MB | pass |
+| Idle CPU, 5 projects loaded (10 s) | 0.00 % | < 1 % | pass |
+| Markdown: first document, cold web process (~500 lines) | 202 ms | < 500 ms | pass |
+| Markdown: second document, web process warm (~500 lines) | 64 ms | < 150 ms | pass |
+| Memory, text documents open: WebKit web process | 137 MB (app total 332 MB) | <= 200 MB | pass |
+| Mermaid: 6 diagrams, time per diagram | 47 ms (page 463 ms, mermaid run 280 ms) | < 200 ms | pass |
+| Memory, Mermaid document open: all WebKit processes | 389 MB (web process 336 MB, app total 539 MB) | <= 450 MB | pass |
+| Memory, after closing the documents: WebKit web process | 0 MB (total 195 MB) | gone | pass |
+
+All automated budgets pass with a wide margin; nothing needs a follow-up from this run. Points worth knowing:
+- The earlier T-02 spike reported 123-136 MB for a bare GTK window with two terminals (RSS); the real app measures 79-83 MB PSS with five terminals. RSS counts shared libraries in full and PSS splits them, so compare PSS with PSS.
+- With a Mermaid document open all WebKit processes use about 390 MB, the largest cost of the app; it goes away (except the 55 MB network process) when the documents are closed.
+- Startup is about 150 ms to the window and 170 ms to the first terminal output.
+- A test run showed that a lost first key press of a synthetic keyboard could silently skip a measurement; the script now fails a row when its key presses did not register.
+
+Pending (the human): key-to-pixel feel against the terminal you normally use (foot). Run `cargo run --release -p app`, open a project, type quickly and scroll, and compare with foot side by side; tell me pass or fail. The T-13 acceptance criterion for this stays unchecked until then.
+
 ## T-12: theme (2026-11-11)
 
 Everything visual now comes from `theme.rs` and `theme.css`; `grep` finds no colour literal in the app crate outside `theme.rs`, and a test checks that `theme.css` contains none and that no placeholder is left unfilled.

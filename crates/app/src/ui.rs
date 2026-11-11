@@ -168,6 +168,7 @@ pub fn build(app: &Application, args: &[String]) {
     me.rebuild();
     me.connect_signals();
     window.present();
+    crate::timing::mark("window presented");
     me.focus_viewport();
 }
 

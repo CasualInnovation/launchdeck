@@ -11,6 +11,7 @@ Phase: 1 (Spec), 2 (Architecture) and 3 (Tasks) approved 2026-11-10; now in 4 (I
 ## Commands
 - Toolchain: `mise install` (Rust pinned in `mise.toml`). System packages: `gtk4`, `vte4`, `webkitgtk-6.0` (installed with pacman by the human).
 - Build: `cargo build --workspace`  - Run: `cargo run -p app` (binary `launchdeck`)  - Test: `cargo test --workspace`
+- Performance: `python3 tools/perf.py` (see `docs/performance.md`); `LAUNCHDECK_TIMING=1` prints startup, project switch and document timings.
 - Check it is native Wayland: `hyprctl clients -j` (window class `dev.launchdeck.Launchdeck`, `xwayland: false`)
 - Note: `vte4`/`webkit6` need `gtk4`'s `v4_10`+ feature; the workspace enables `v4_20`.
 

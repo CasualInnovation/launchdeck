@@ -2,6 +2,7 @@ mod dialogs;
 mod markdown_view;
 mod project;
 mod terminal;
+mod timing;
 mod tree;
 mod theme;
 mod ui;
@@ -12,6 +13,7 @@ use gtk4::{gio, glib, Application};
 const APP_ID: &str = "dev.launchdeck.Launchdeck";
 
 fn main() -> glib::ExitCode {
+    timing::start();
     let app = Application::builder()
         .application_id(APP_ID)
         .flags(gio::ApplicationFlags::NON_UNIQUE)

@@ -20,6 +20,14 @@ impl TerminalView {
         term.set_vexpand(true);
         theme::style_terminal(&term);
         let view = TerminalView { term };
+        if crate::timing::enabled() {
+            let first = std::rc::Rc::new(std::cell::Cell::new(true));
+            view.term.connect_contents_changed(move |_| {
+                if first.replace(false) {
+                    crate::timing::mark("first terminal output");
+                }
+            });
+        }
         view.run(dir, argv);
         let again = view.clone();
         view.term.connect_child_exited(move |_, _| on_exit(&again));
