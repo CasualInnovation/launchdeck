@@ -154,6 +154,12 @@ impl MarkdownTab {
         self.view.load_html(&doc.html, Some(&doc.base_uri));
     }
 
+    /// Render again with the current theme, keeping the scroll position (the page answers the
+    /// scroll query with `sy:<pixels>`, which reloads).
+    pub fn restyle(&self) {
+        self.view.evaluate_javascript("document.title = 'sy:' + window.scrollY", None, None, gio::Cancellable::NONE, |_| {});
+    }
+
     /// Links are handled here and never navigate inside the view.
     fn install_policy(self: &Rc<Self>, open_markdown: Box<dyn Fn(PathBuf)>) {
         let me = Rc::downgrade(self);

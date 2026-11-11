@@ -16,6 +16,16 @@ pub struct WindowState {
     pub height: i32,
 }
 
+/// Which colours the application uses: the current Omarchy theme, or a built-in dark or light one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeMode {
+    #[default]
+    Omarchy,
+    Dark,
+    Light,
+}
+
 /// On-disk shape of the state file (`state.toml`).
 #[derive(Serialize, Deserialize)]
 struct StateFile {
@@ -26,6 +36,9 @@ struct StateFile {
     projects: Vec<PathBuf>,
     selected: Option<PathBuf>,
     window: Option<WindowState>,
+    /// Added after version 1 shipped; files without it mean "follow Omarchy".
+    #[serde(default)]
+    theme: ThemeMode,
 }
 
 /// `$XDG_STATE_HOME/launchdeck/state.toml`, falling back to `~/.local/state/launchdeck/state.toml`.
@@ -61,7 +74,11 @@ pub fn load_from(path: &Path) -> Workspace {
         }
     };
     match toml::from_str::<StateFile>(&text) {
-        Ok(f) if f.version <= VERSION => Workspace::from_parts(f.pins, f.projects, f.selected, f.window),
+        Ok(f) if f.version <= VERSION => {
+            let mut ws = Workspace::from_parts(f.pins, f.projects, f.selected, f.window);
+            ws.theme = f.theme;
+            ws
+        }
         Ok(f) => {
             quarantine(path, &format!("unsupported version {} (this build understands {VERSION})", f.version));
             Workspace::new()
@@ -92,6 +109,7 @@ pub fn save_to(path: &Path, ws: &Workspace) -> std::io::Result<()> {
         projects: ws.projects().iter().map(|p| p.path.clone()).collect(),
         selected: ws.selected_path().map(Path::to_path_buf),
         window: ws.window,
+        theme: ws.theme,
     };
     let text = toml::to_string_pretty(&file).map_err(std::io::Error::other)?;
     let dir = path.parent().unwrap_or_else(|| Path::new("."));

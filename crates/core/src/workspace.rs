@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::state::WindowState;
+use crate::state::{ThemeMode, WindowState};
 
 /// A project folder in the active list.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,6 +33,8 @@ pub struct Workspace {
     projects: Vec<Project>,
     selected: Option<PathBuf>,
     pub window: Option<WindowState>,
+    /// Colour theme setting (persisted with the rest of the state).
+    pub theme: ThemeMode,
 }
 
 /// What `Workspace::open_path` did with a command-line argument.

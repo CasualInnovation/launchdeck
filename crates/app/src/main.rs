@@ -1,6 +1,7 @@
 mod dialogs;
 mod markdown_view;
 mod project;
+mod settings;
 mod terminal;
 mod timing;
 mod tree;

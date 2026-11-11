@@ -461,3 +461,24 @@ mod create {
         std::fs::remove_dir_all(&d).ok();
     }
 }
+
+mod theme_setting {
+    use launchdeck_core::{load_from, save_to, ThemeMode, Workspace};
+
+    #[test]
+    fn the_theme_mode_is_saved_and_old_files_mean_omarchy() {
+        let dir = std::env::temp_dir().join(format!("launchdeck-theme-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.toml");
+
+        std::fs::write(&path, "version = 1\npins = []\nprojects = []\n").unwrap();
+        assert_eq!(load_from(&path).theme, ThemeMode::Omarchy, "a file from before the setting existed");
+
+        let mut ws = Workspace::new();
+        ws.theme = ThemeMode::Light;
+        save_to(&path, &ws).unwrap();
+        assert!(std::fs::read_to_string(&path).unwrap().contains("theme = \"light\""));
+        assert_eq!(load_from(&path).theme, ThemeMode::Light);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}

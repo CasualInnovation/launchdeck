@@ -391,6 +391,21 @@ impl ProjectView {
         self.close_page(&page, is_editor);
     }
 
+    /// Apply the current theme to every terminal and document of this project.
+    pub fn restyle(&self) {
+        for i in 0..self.notebook.n_pages() {
+            if let Some(term) = self.notebook.nth_page(Some(i)).and_downcast::<vte4::Terminal>() {
+                crate::theme::style_terminal(&term);
+            }
+        }
+        for tab in self.docs.borrow().values() {
+            tab.restyle();
+        }
+        for (tab, _) in self.popped.borrow().values() {
+            tab.restyle();
+        }
+    }
+
     pub fn show_terminal_tab(&self) {
         self.notebook.set_current_page(Some(0));
         self.focus_current();

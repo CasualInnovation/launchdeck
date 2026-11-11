@@ -268,3 +268,7 @@ Fixes 2, 3 and 6 are verified by build and unit tests only; the middle-click and
 ### T-15 new file / folder (2026-11-11)
 
 `launchdeck-core::create_entry` / `validate_name` (3 new tests, 32 in total). The sidebar's right-click menu and `n` / `Shift+N` open a name dialog that shows errors while typing ("That already exists."). Run with a sandbox project: `n` on the project row, typed `sub/made.md`, Enter created `sub/made.md` and opened it in nvim; an existing name showed the error and did nothing. The new-folder path and the mouse menu were not exercised.
+
+### T-16 settings button (2026-11-11)
+
+Settings button under the project list (also Ctrl+Alt+S) with Follow Omarchy / Dark / Light. The choice is saved as `theme` in `state.toml` (old files read as Omarchy; test added, 33 core tests). Run in a sandbox: Down+Down+Space switched to Light at once, chrome, terminal and the open markdown page all changed, and `theme = "light"` was in the state file; the next start came up light. The popover first opened clipped at the window edge; it now opens upward. Not covered: a live change of the Omarchy theme itself (needs a restart), the dark palette next to a real Omarchy theme by eye, and a mouse click on the button. The built-in light palette is a plain Catppuccin-style one; the human should judge it.

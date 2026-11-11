@@ -39,11 +39,13 @@ struct App {
     /// Set while the lists are being changed from code, to ignore selection signals.
     syncing: Cell<bool>,
     timing: bool,
+    settings: gtk4::MenuButton,
 }
 
 pub fn build(app: &Application, args: &[String]) {
-    crate::theme::apply_to_display();
     let mut ws = launchdeck_core::load();
+    crate::theme::set_mode(ws.theme);
+    crate::theme::apply_to_display();
     let mut changed = false;
     for arg in args {
         match ws.open_path(arg) {
@@ -63,6 +65,7 @@ pub fn build(app: &Application, args: &[String]) {
     stack.set_hexpand(true);
     stack.set_vexpand(true);
 
+    let settings_slot: Rc<RefCell<Option<Box<dyn Fn(launchdeck_core::ThemeMode)>>>> = Rc::default();
     let pin_button = section_button("Pin a markdown file (Ctrl+Alt+M)");
     let add_button = section_button("Add a project (Ctrl+Alt+N)");
     let sidebar = GBox::new(Orientation::Vertical, 0);
@@ -70,6 +73,20 @@ pub fn build(app: &Application, args: &[String]) {
     sidebar.append(&scrolled(&pins_list, 120));
     sidebar.append(&section_title("PROJECTS", &add_button));
     sidebar.append(&tree_scroller(&tree_holder));
+    let settings_holder = GBox::new(Orientation::Horizontal, 0);
+    let settings_button = crate::settings::button(ws.theme, {
+        let slot = settings_slot.clone();
+        move |mode| {
+            if let Some(f) = slot.borrow().as_ref() {
+                f(mode);
+            }
+        }
+    });
+    settings_holder.append(&settings_button);
+    settings_holder.set_margin_start(6);
+    settings_holder.set_margin_top(2);
+    settings_holder.set_margin_bottom(6);
+    sidebar.append(&settings_holder);
     sidebar.set_width_request(SIDEBAR_WIDTH);
     sidebar.add_css_class("sidebar");
 
@@ -150,6 +167,7 @@ pub fn build(app: &Application, args: &[String]) {
             unload_positions: RefCell::new(HashMap::new()),
             syncing: Cell::new(false),
             timing: std::env::var_os("LAUNCHDECK_TIMING").is_some(),
+            settings: settings_button.clone(),
         }
     });
     {
@@ -165,6 +183,14 @@ pub fn build(app: &Application, args: &[String]) {
                 me.ask_add_project();
             }
         });
+    }
+    {
+        let weak = Rc::downgrade(&me);
+        *settings_slot.borrow_mut() = Some(Box::new(move |mode| {
+            if let Some(me) = weak.upgrade() {
+                me.set_theme(mode);
+            }
+        }));
     }
     me.stack.add_named(&empty_page(), Some(EMPTY_PAGE));
     if changed {
@@ -401,6 +427,7 @@ impl App {
                 }
             }
             gdk::Key::n => self.ask_add_project(),
+            gdk::Key::s => self.settings.popup(),
             gdk::Key::o => self.quick_open(),
             gdk::Key::m => self.ask_pin_file(),
             gdk::Key::f => {
@@ -624,6 +651,21 @@ impl App {
                 });
             }
         }
+    }
+
+    /// Switch the colour theme now: window chrome, every terminal, every open document.
+    fn set_theme(self: &Rc<Self>, mode: launchdeck_core::ThemeMode) {
+        if self.ws.borrow().theme == mode {
+            return;
+        }
+        self.ws.borrow_mut().theme = mode;
+        crate::theme::set_mode(mode);
+        crate::theme::apply_to_display();
+        for view in self.views.borrow().values().chain(self.parked.borrow().values()) {
+            view.restyle();
+        }
+        self.update_header();
+        self.save();
     }
 
     fn focus_viewport(&self) {

@@ -86,7 +86,7 @@ Biggest risks, in order: (1) VTE latency/feel versus the user's terminal; (2) We
 
 ## Theming
 
-GTK CSS (`crates/app/src/theme.css`, a template with no colour values) filled from the Omarchy theme by `crates/app/src/theme.rs`, dark and compact, styled after Launchpad's look (not its branding). Files read: `~/.local/state/omarchy/current/theme/colors.toml` (palette and mode: window chrome, markdown pages, fallback terminal palette), `~/.local/state/omarchy/current/theme/foot.ini` (terminal ANSI colours, cursor, selection), `~/.config/foot/foot.ini` (terminal font). `$LAUNCHDECK_THEME_DIR` overrides the theme directory (for testing); a built-in dark palette is the fallback. The theme is read at start.
+GTK CSS (`crates/app/src/theme.css`, a template with no colour values) filled from the Omarchy theme by `crates/app/src/theme.rs`, dark and compact, styled after Launchpad's look (not its branding). Files read: `~/.local/state/omarchy/current/theme/colors.toml` (palette and mode: window chrome, markdown pages, fallback terminal palette), `~/.local/state/omarchy/current/theme/foot.ini` (terminal ANSI colours, cursor, selection), `~/.config/foot/foot.ini` (terminal font). `$LAUNCHDECK_THEME_DIR` overrides the theme directory (for testing); a built-in dark palette is the fallback. The settings popover (button at the bottom of the sidebar, Ctrl+Alt+S) chooses Follow Omarchy, Dark or Light; Dark and Light use built-in palettes and ignore the Omarchy files. The choice is stored as `theme` in `state.toml`, and a change is applied at once to the window, every terminal and every open document. With Follow Omarchy the Omarchy theme is read at start (a theme change while running needs a restart).
 
 ## Out of scope for this architecture
 

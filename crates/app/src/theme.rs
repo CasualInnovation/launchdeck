@@ -7,11 +7,12 @@
 //! - `~/.config/foot/foot.ini`: the terminal font.
 //!
 //! `theme.css` holds the style rules with `{placeholders}` and no colour values of its own.
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
-use std::sync::OnceLock;
 
 use gtk4::prelude::*;
 use gtk4::{gdk, pango};
+use launchdeck_core::ThemeMode;
 use vte4::{CursorBlinkMode, CursorShape, Terminal, TerminalExt, TerminalExtManual};
 
 const PADDING: i32 = 14;
@@ -40,6 +41,33 @@ pub struct Palette {
 impl Default for Palette {
     /// Used when no Omarchy theme can be read: a dark palette.
     fn default() -> Self {
+        Palette::builtin_dark()
+    }
+}
+
+impl Palette {
+    fn builtin_light() -> Self {
+        let s = |v: &str| v.to_owned();
+        Palette {
+            dark: false,
+            accent: s("#1e66f5"),
+            selection: s("#ccd0da"),
+            muted: s("#9ca0b0"),
+            bg: s("#eff1f5"),
+            bg_dark: s("#e6e9ef"),
+            bg_light: s("#dce0e8"),
+            fg: s("#4c4f69"),
+            fg_dim: s("#6c6f85"),
+            red: s("#d20f39"),
+            green: s("#40a02b"),
+            yellow: s("#df8e1d"),
+            blue: s("#1e66f5"),
+            magenta: s("#8839ef"),
+            cyan: s("#179299"),
+        }
+    }
+
+    fn builtin_dark() -> Self {
         let s = |v: &str| v.to_owned();
         Palette {
             dark: true,
@@ -97,9 +125,33 @@ fn load_palette() -> Palette {
     p
 }
 
-pub fn palette() -> &'static Palette {
-    static PALETTE: OnceLock<Palette> = OnceLock::new();
-    PALETTE.get_or_init(load_palette)
+thread_local! {
+    static MODE: Cell<ThemeMode> = const { Cell::new(ThemeMode::Omarchy) };
+    static PALETTE: RefCell<Option<Palette>> = const { RefCell::new(None) };
+    static PROVIDER: RefCell<Option<gtk4::CssProvider>> = const { RefCell::new(None) };
+}
+
+/// Choose where the colours come from. Call `apply_to_display` and restyle terminals and
+/// documents afterwards to make it visible.
+pub fn set_mode(mode: ThemeMode) {
+    MODE.with(|m| m.set(mode));
+    let p = match mode {
+        ThemeMode::Omarchy => load_palette(),
+        ThemeMode::Dark => Palette::builtin_dark(),
+        ThemeMode::Light => Palette::builtin_light(),
+    };
+    PALETTE.with(|c| *c.borrow_mut() = Some(p));
+}
+
+pub fn mode() -> ThemeMode {
+    MODE.with(Cell::get)
+}
+
+pub fn palette() -> Palette {
+    if PALETTE.with(|c| c.borrow().is_none()) {
+        set_mode(mode());
+    }
+    PALETTE.with(|c| c.borrow().clone().unwrap_or_default())
 }
 
 /// The style sheet with the palette filled in.
@@ -125,9 +177,13 @@ pub fn apply_to_display() {
         settings.set_gtk_interface_color_scheme(if p.dark { gtk4::InterfaceColorScheme::Dark } else { gtk4::InterfaceColorScheme::Light });
     }
     let provider = gtk4::CssProvider::new();
-    provider.load_from_string(&stylesheet(p));
+    provider.load_from_string(&stylesheet(&p));
     if let Some(display) = gdk::Display::default() {
+        if let Some(old) = PROVIDER.with(|c| c.borrow_mut().take()) {
+            gtk4::style_context_remove_provider_for_display(&display, &old);
+        }
         gtk4::style_context_add_provider_for_display(&display, &provider, gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION);
+        PROVIDER.with(|c| *c.borrow_mut() = Some(provider));
     }
 }
 
@@ -135,7 +191,7 @@ pub fn apply_to_display() {
 pub fn markdown_theme() -> launchdeck_markdown::Theme {
     let p = palette();
     let base = if p.dark { launchdeck_markdown::Theme::dark() } else { launchdeck_markdown::Theme::light() };
-    launchdeck_markdown::Theme { page_background: p.bg.clone(), accent: Some(p.accent.clone()), ..base }
+    launchdeck_markdown::Theme { page_background: p.bg, accent: Some(p.accent), ..base }
 }
 
 struct TerminalColors {
@@ -150,10 +206,12 @@ struct TerminalColors {
 
 /// Terminal colours: foot's theme file when present, otherwise derived from the palette.
 fn terminal_colors() -> TerminalColors {
-    from_foot_ini().unwrap_or_else(|| {
+    let from_theme = if mode() == ThemeMode::Omarchy { from_foot_ini() } else { None };
+    from_theme.unwrap_or_else(|| {
         let p = palette();
         let c = |s: &str| gdk::RGBA::parse(s).unwrap_or(gdk::RGBA::BLACK);
-        let ansi = [&p.bg_dark, &p.red, &p.green, &p.yellow, &p.blue, &p.magenta, &p.cyan, &p.fg];
+        let black = if p.dark { &p.bg_dark } else { &p.fg };
+        let ansi = [black, &p.red, &p.green, &p.yellow, &p.blue, &p.magenta, &p.cyan, if p.dark { &p.fg } else { &p.bg_dark }];
         let mut palette: Vec<gdk::RGBA> = ansi.iter().map(|s| c(s)).collect();
         palette.extend(ansi.iter().map(|s| c(s)));
         TerminalColors { fg: c(&p.fg), bg: c(&p.bg), cursor_bg: Some(c(&p.fg)), cursor_fg: Some(c(&p.bg)), sel_bg: Some(c(&p.selection)), sel_fg: None, palette }
