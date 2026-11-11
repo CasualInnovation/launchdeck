@@ -86,7 +86,7 @@ Biggest risks, in order: (1) VTE latency/feel versus the user's terminal; (2) We
 
 ## Theming
 
-GTK CSS, dark and compact, styled after Launchpad's look (not its branding). Colours and fonts are read from the Omarchy theme/config where practical, with hard-coded defaults as fallback (ADR 0007 covers the config file).
+GTK CSS (`crates/app/src/theme.css`, a template with no colour values) filled from the Omarchy theme by `crates/app/src/theme.rs`, dark and compact, styled after Launchpad's look (not its branding). Files read: `~/.local/state/omarchy/current/theme/colors.toml` (palette and mode: window chrome, markdown pages, fallback terminal palette), `~/.local/state/omarchy/current/theme/foot.ini` (terminal ANSI colours, cursor, selection), `~/.config/foot/foot.ini` (terminal font). `$LAUNCHDECK_THEME_DIR` overrides the theme directory (for testing); a built-in dark palette is the fallback. The theme is read at start.
 
 ## Out of scope for this architecture
 
@@ -95,4 +95,3 @@ Session survival after the app closes (ADR 0006), in-app editing, full git panel
 ## Open items
 
 - Claude Code session store layout (used to list/resume sessions): confirm in the spike. Until then use `claude --continue` / `claude --resume` in the PTY.
-- The exact Omarchy theme files to read.

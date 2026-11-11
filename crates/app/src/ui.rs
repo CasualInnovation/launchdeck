@@ -42,6 +42,7 @@ struct App {
 }
 
 pub fn build(app: &Application, args: &[String]) {
+    crate::theme::apply_to_display();
     let mut ws = launchdeck_core::load();
     let mut changed = false;
     for arg in args {
@@ -57,7 +58,7 @@ pub fn build(app: &Application, args: &[String]) {
 
     let pins_list = new_list();
     let tree_holder = ScrolledWindow::new();
-    let header = Label::builder().xalign(0.0).use_markup(true).build();
+    let header = Label::builder().xalign(0.0).use_markup(true).hexpand(true).css_classes(["project-header"]).build();
     let stack = Stack::new();
     stack.set_hexpand(true);
     stack.set_vexpand(true);
@@ -70,12 +71,9 @@ pub fn build(app: &Application, args: &[String]) {
     sidebar.append(&section_title("PROJECTS", &add_button));
     sidebar.append(&tree_scroller(&tree_holder));
     sidebar.set_width_request(SIDEBAR_WIDTH);
+    sidebar.add_css_class("sidebar");
 
     let main = GBox::new(Orientation::Vertical, 0);
-    header.set_margin_start(12);
-    header.set_margin_end(12);
-    header.set_margin_top(8);
-    header.set_margin_bottom(8);
     main.append(&header);
     main.append(&stack);
 
@@ -253,7 +251,7 @@ impl App {
         let name = glib::markup_escape_text(&sel.name());
         let branch = self.views.borrow().get(&sel.path).and_then(|v| v.branch_label());
         match branch {
-            Some(b) => self.header.set_markup(&format!("<b>{name}</b>  <span alpha=\"65%\">\u{2387} {}</span>", glib::markup_escape_text(&b))),
+            Some(b) => self.header.set_markup(&format!("<b>{name}</b>  <span foreground=\"{}\">\u{2387} {}</span>", crate::theme::palette().accent, glib::markup_escape_text(&b))),
             None => self.header.set_markup(&format!("<b>{name}</b>")),
         }
     }
@@ -631,10 +629,11 @@ fn scrolled(list: &ListBox, min_height: i32) -> ScrolledWindow {
 }
 
 fn section_title(text: &str, button: &Button) -> GBox {
-    let l = Label::builder().label(text).xalign(0.0).hexpand(true).css_classes(["caption-heading"]).build();
+    let l = Label::builder().label(text).xalign(0.0).hexpand(true).build();
     let b = GBox::new(Orientation::Horizontal, 0);
     b.append(&l);
     b.append(button);
+    b.add_css_class("sidebar-section");
     b.set_margin_start(12);
     b.set_margin_end(6);
     b.set_margin_top(6);

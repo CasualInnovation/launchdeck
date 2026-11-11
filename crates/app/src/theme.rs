@@ -1,14 +1,144 @@
-//! The one place terminal colours and font come from (T-12 extends this to the whole app).
-//! Reads the Omarchy theme the way foot does: colours from
-//! `~/.local/state/omarchy/current/theme/foot.ini`, font from `~/.config/foot/foot.ini`. Falls back
-//! to VTE's defaults when a file is missing.
+//! The one place colours and fonts come from. Everything is read from the current Omarchy theme
+//! (`~/.local/state/omarchy/current/theme/`, or `$LAUNCHDECK_THEME_DIR`), with built-in defaults
+//! when a file is missing:
+//! - `colors.toml`: palette and mode for the window chrome, the markdown pages and (as a fallback)
+//!   the terminal;
+//! - `foot.ini`: the terminal's 16 ANSI colours, cursor and selection colours;
+//! - `~/.config/foot/foot.ini`: the terminal font.
+//!
+//! `theme.css` holds the style rules with `{placeholders}` and no colour values of its own.
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
 use gtk4::prelude::*;
 use gtk4::{gdk, pango};
 use vte4::{CursorBlinkMode, CursorShape, Terminal, TerminalExt, TerminalExtManual};
 
 const PADDING: i32 = 14;
+const TEMPLATE: &str = include_str!("theme.css");
 
-struct Colors {
+/// Colours of the Omarchy theme as CSS strings (`#rrggbb`).
+#[derive(Clone, Debug)]
+pub struct Palette {
+    pub dark: bool,
+    pub accent: String,
+    pub selection: String,
+    pub muted: String,
+    pub bg: String,
+    pub bg_dark: String,
+    pub bg_light: String,
+    pub fg: String,
+    pub fg_dim: String,
+    pub red: String,
+    pub green: String,
+    pub yellow: String,
+    pub blue: String,
+    pub magenta: String,
+    pub cyan: String,
+}
+
+impl Default for Palette {
+    /// Used when no Omarchy theme can be read: a dark palette.
+    fn default() -> Self {
+        let s = |v: &str| v.to_owned();
+        Palette {
+            dark: true,
+            accent: s("#89b4fa"),
+            selection: s("#353543"),
+            muted: s("#45475a"),
+            bg: s("#1e1e2e"),
+            bg_dark: s("#171723"),
+            bg_light: s("#353543"),
+            fg: s("#cdd6f4"),
+            fg_dim: s("#9aa1b7"),
+            red: s("#f38ba8"),
+            green: s("#a6e3a1"),
+            yellow: s("#f9e2af"),
+            blue: s("#89b4fa"),
+            magenta: s("#cba6f7"),
+            cyan: s("#94e2d5"),
+        }
+    }
+}
+
+fn theme_dir() -> Option<PathBuf> {
+    std::env::var_os("LAUNCHDECK_THEME_DIR")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state/omarchy/current/theme")))
+}
+
+/// The palette from `colors.toml`; keys that are missing keep their default.
+fn load_palette() -> Palette {
+    let mut p = Palette::default();
+    let Some(text) = theme_dir().and_then(|d| std::fs::read_to_string(d.join("colors.toml")).ok()) else { return p };
+    let Ok(table) = text.parse::<toml::Table>() else { return p };
+    let get = |k: &str| table.get(k).and_then(|v| v.as_str()).filter(|v| gdk::RGBA::parse(*v).is_ok()).map(str::to_owned);
+    p.dark = table.get("mode").and_then(|v| v.as_str()) != Some("light");
+    for (key, slot) in [
+        ("accent", &mut p.accent),
+        ("selection", &mut p.selection),
+        ("muted", &mut p.muted),
+        ("background", &mut p.bg),
+        ("dark_background", &mut p.bg_dark),
+        ("lighter_background", &mut p.bg_light),
+        ("foreground", &mut p.fg),
+        ("dark_foreground", &mut p.fg_dim),
+        ("red", &mut p.red),
+        ("green", &mut p.green),
+        ("yellow", &mut p.yellow),
+        ("blue", &mut p.blue),
+        ("magenta", &mut p.magenta),
+        ("cyan", &mut p.cyan),
+    ] {
+        if let Some(v) = get(key) {
+            *slot = v;
+        }
+    }
+    p
+}
+
+pub fn palette() -> &'static Palette {
+    static PALETTE: OnceLock<Palette> = OnceLock::new();
+    PALETTE.get_or_init(load_palette)
+}
+
+/// The style sheet with the palette filled in.
+pub fn stylesheet(p: &Palette) -> String {
+    [
+        ("{bg_dark}", &p.bg_dark),
+        ("{bg_light}", &p.bg_light),
+        ("{bg}", &p.bg),
+        ("{fg_dim}", &p.fg_dim),
+        ("{fg}", &p.fg),
+        ("{accent}", &p.accent),
+        ("{selection}", &p.selection),
+        ("{muted}", &p.muted),
+    ]
+    .iter()
+    .fold(TEMPLATE.to_owned(), |css, (key, value)| css.replace(key, value))
+}
+
+/// Load the style sheet for the whole application and tell GTK whether the theme is dark or light.
+pub fn apply_to_display() {
+    let p = palette();
+    if let Some(settings) = gtk4::Settings::default() {
+        settings.set_gtk_interface_color_scheme(if p.dark { gtk4::InterfaceColorScheme::Dark } else { gtk4::InterfaceColorScheme::Light });
+    }
+    let provider = gtk4::CssProvider::new();
+    provider.load_from_string(&stylesheet(p));
+    if let Some(display) = gdk::Display::default() {
+        gtk4::style_context_add_provider_for_display(&display, &provider, gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION);
+    }
+}
+
+/// Colours for rendered markdown: the theme's background and accent, dark or light.
+pub fn markdown_theme() -> launchdeck_markdown::Theme {
+    let p = palette();
+    let base = if p.dark { launchdeck_markdown::Theme::dark() } else { launchdeck_markdown::Theme::light() };
+    launchdeck_markdown::Theme { page_background: p.bg.clone(), accent: Some(p.accent.clone()), ..base }
+}
+
+struct TerminalColors {
     fg: gdk::RGBA,
     bg: gdk::RGBA,
     cursor_bg: Option<gdk::RGBA>,
@@ -18,12 +148,20 @@ struct Colors {
     palette: Vec<gdk::RGBA>,
 }
 
-fn home() -> Option<String> {
-    std::env::var("HOME").ok()
+/// Terminal colours: foot's theme file when present, otherwise derived from the palette.
+fn terminal_colors() -> TerminalColors {
+    from_foot_ini().unwrap_or_else(|| {
+        let p = palette();
+        let c = |s: &str| gdk::RGBA::parse(s).unwrap_or(gdk::RGBA::BLACK);
+        let ansi = [&p.bg_dark, &p.red, &p.green, &p.yellow, &p.blue, &p.magenta, &p.cyan, &p.fg];
+        let mut palette: Vec<gdk::RGBA> = ansi.iter().map(|s| c(s)).collect();
+        palette.extend(ansi.iter().map(|s| c(s)));
+        TerminalColors { fg: c(&p.fg), bg: c(&p.bg), cursor_bg: Some(c(&p.fg)), cursor_fg: Some(c(&p.bg)), sel_bg: Some(c(&p.selection)), sel_fg: None, palette }
+    })
 }
 
-fn colors() -> Option<Colors> {
-    let text = std::fs::read_to_string(format!("{}/.local/state/omarchy/current/theme/foot.ini", home()?)).ok()?;
+fn from_foot_ini() -> Option<TerminalColors> {
+    let text = std::fs::read_to_string(theme_dir()?.join("foot.ini")).ok()?;
     let rgba = |v: &str| gdk::RGBA::parse(format!("#{}", v.trim())).ok();
     let get = |key: &str| text.lines().find_map(|l| l.trim().strip_prefix(&format!("{key}=")).map(str::to_owned));
     let mut palette = Vec::new();
@@ -36,7 +174,7 @@ fn colors() -> Option<Colors> {
     let cursor = get("cursor").unwrap_or_default();
     let mut parts = cursor.split_whitespace();
     let (cursor_fg, cursor_bg) = (parts.next().and_then(rgba), parts.next().and_then(rgba));
-    Some(Colors {
+    Some(TerminalColors {
         fg: rgba(&get("foreground")?)?,
         bg: rgba(&get("background")?)?,
         cursor_bg,
@@ -49,14 +187,15 @@ fn colors() -> Option<Colors> {
 
 /// `font=JetBrainsMono Nerd Font:size=9` in foot.ini becomes the Pango font `JetBrainsMono Nerd Font 9`.
 fn font() -> Option<pango::FontDescription> {
-    let text = std::fs::read_to_string(format!("{}/.config/foot/foot.ini", home()?)).ok()?;
+    let home = std::env::var("HOME").ok()?;
+    let text = std::fs::read_to_string(format!("{home}/.config/foot/foot.ini")).ok()?;
     let value = text.lines().find_map(|l| l.strip_prefix("font="))?;
     let (name, rest) = value.split_once(':').unwrap_or((value, ""));
     let size = rest.split(',').find_map(|p| p.strip_prefix("size=")).unwrap_or("10");
     Some(pango::FontDescription::from_string(&format!("{name} {size}")))
 }
 
-/// Style a terminal: Omarchy colours and font, block cursor without blinking, padding, scrollback.
+/// Style a terminal: theme colours and font, block cursor without blinking, padding, scrollback.
 pub fn style_terminal(term: &Terminal) {
     term.set_scrollback_lines(10_000);
     term.set_cursor_shape(CursorShape::Block);
@@ -65,20 +204,70 @@ pub fn style_terminal(term: &Terminal) {
     term.set_margin_bottom(PADDING);
     term.set_margin_start(PADDING);
     term.set_margin_end(PADDING);
-    if let Some(c) = colors() {
-        let palette: Vec<&gdk::RGBA> = c.palette.iter().collect();
-        term.set_colors(Some(&c.fg), Some(&c.bg), &palette);
-        term.set_color_cursor(c.cursor_bg.as_ref());
-        term.set_color_cursor_foreground(c.cursor_fg.as_ref());
-        term.set_color_highlight(c.sel_bg.as_ref());
-        term.set_color_highlight_foreground(c.sel_fg.as_ref());
-    }
+    let c = terminal_colors();
+    let palette: Vec<&gdk::RGBA> = c.palette.iter().collect();
+    term.set_colors(Some(&c.fg), Some(&c.bg), &palette);
+    term.set_color_cursor(c.cursor_bg.as_ref());
+    term.set_color_cursor_foreground(c.cursor_fg.as_ref());
+    term.set_color_highlight(c.sel_bg.as_ref());
+    term.set_color_highlight_foreground(c.sel_fg.as_ref());
     if let Some(f) = font() {
         term.set_font(Some(&f));
     }
 }
 
-/// Colour behind rendered markdown: the terminal background, so documents and terminals match.
-pub fn page_background() -> String {
-    colors().map_or_else(|| "#0d1117".to_owned(), |c| c.bg.to_string())
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every `{placeholder}` of the template is replaced (CSS blocks also use braces, so only
+    /// `{lowercase_name}` is looked for).
+    fn leftover_placeholders(css: &str) -> Vec<String> {
+        let mut found = Vec::new();
+        for (i, _) in css.match_indices('{') {
+            let rest = &css[i + 1..];
+            if let Some(end) = rest.find('}') {
+                let name = &rest[..end];
+                if !name.is_empty() && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') {
+                    found.push(name.to_owned());
+                }
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn the_stylesheet_has_no_unfilled_placeholders() {
+        let css = stylesheet(&Palette::default());
+        assert!(leftover_placeholders(&css).is_empty(), "{:?}", leftover_placeholders(&css));
+        assert!(css.contains("#89b4fa"), "the accent is filled in");
+    }
+
+    #[test]
+    fn the_template_contains_no_colour_values() {
+        // all colours come from the palette: no #rgb, rgb() or rgba() literals in theme.css
+        for line in TEMPLATE.lines() {
+            let line = line.trim();
+            assert!(!line.contains("rgb(") && !line.contains("rgba("), "colour function in theme.css: {line}");
+            for (i, _) in line.match_indices('#') {
+                let hex: String = line[i + 1..].chars().take_while(char::is_ascii_hexdigit).collect();
+                assert!(!(3..=8).contains(&hex.len()) || hex.len() == 5 || hex.len() == 7, "hex colour in theme.css: {line}");
+            }
+        }
+    }
+
+    #[test]
+    fn palette_keys_come_from_colors_toml() {
+        let dir = std::env::temp_dir().join(format!("launchdeck-theme-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("colors.toml"), "mode = \"light\"\naccent = \"#112233\"\nbackground = \"not a colour\"\n").unwrap();
+        // SAFETY: tests in this module run on one thread each and nothing else reads this variable
+        unsafe { std::env::set_var("LAUNCHDECK_THEME_DIR", &dir) };
+        let p = load_palette();
+        unsafe { std::env::remove_var("LAUNCHDECK_THEME_DIR") };
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(!p.dark);
+        assert_eq!(p.accent, "#112233");
+        assert_eq!(p.bg, Palette::default().bg, "an invalid colour keeps the default");
+    }
 }

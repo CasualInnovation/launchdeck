@@ -24,6 +24,7 @@ dependencies = [
  "gtk4",
  "launchdeck-core",
  "launchdeck-markdown",
+ "toml",
  "vte4",
  "webkit6",
 ]

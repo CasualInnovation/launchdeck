@@ -203,7 +203,8 @@ impl ProjectTree {
             let item = obj.downcast_ref::<ListItem>().expect("list item");
             let expander = TreeExpander::new();
             let icon = Image::new();
-            let title = Label::builder().xalign(0.0).hexpand(true).ellipsize(gtk4::pango::EllipsizeMode::End).build();
+            icon.set_valign(gtk4::Align::Center);
+            let title = Label::builder().xalign(0.0).hexpand(true).valign(gtk4::Align::Center).ellipsize(gtk4::pango::EllipsizeMode::End).build();
             let note = Label::builder().xalign(0.0).css_classes(["dim-label", "caption"]).ellipsize(gtk4::pango::EllipsizeMode::Start).build();
             let text = GBox::new(Orientation::Vertical, 0);
             text.append(&title);

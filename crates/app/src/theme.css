@@ -1,0 +1,54 @@
+/* launchdeck: compact, dark, terminal-first. The names in curly braces are filled from the Omarchy theme
+   (colors.toml) by theme.rs; this file contains no colour values of its own. */
+
+window, .background { background: {bg}; color: {fg}; }
+
+/* sidebar */
+.sidebar { background: {bg_dark}; border-right: 1px solid {bg_light}; }
+.sidebar-section { color: {fg_dim}; font-size: 0.78em; font-weight: 700; letter-spacing: 0.08em; }
+.sidebar-section button { min-height: 0; min-width: 0; padding: 2px 6px; color: {fg_dim}; }
+.sidebar-section button:hover { color: {accent}; background: transparent; }
+.sidebar list, .sidebar listview, .sidebar scrolledwindow { background: transparent; }
+.sidebar row, .sidebar listview > row { background: transparent; color: {fg}; padding: 0; margin: 0 4px; border-radius: 4px; }
+.sidebar row:hover, .sidebar listview > row:hover { background: {bg_light}; }
+.sidebar row:selected, .sidebar listview > row:selected { background: {selection}; color: {fg}; box-shadow: inset 2px 0 0 {accent}; }
+.sidebar row button, .sidebar listview > row button { min-height: 0; min-width: 0; padding: 2px; color: {muted}; background: transparent; opacity: 0.0; }
+.sidebar row:hover button, .sidebar row:selected button, .sidebar listview > row:hover button, .sidebar listview > row:selected button { opacity: 1.0; }
+.sidebar row button:hover, .sidebar listview > row button:hover { color: {accent}; }
+.sidebar expander, .sidebar row expander arrow { color: {muted}; }
+.dim-label { color: {fg_dim}; opacity: 1.0; }
+.caption { font-size: 0.82em; }
+
+/* project header */
+.project-header { background: {bg_dark}; border-bottom: 1px solid {bg_light}; padding: 6px 12px; }
+.project-header .branch { color: {accent}; }
+
+/* tab bar */
+notebook > header { background: {bg_dark}; border: none; border-bottom: 1px solid {bg_light}; padding: 0 6px; min-height: 0; }
+notebook > header tab { background: transparent; color: {fg_dim}; padding: 4px 10px; margin: 0; border: none; border-radius: 0; min-height: 0; }
+notebook > header tab:hover { color: {fg}; background: {bg_light}; }
+notebook > header tab:checked { color: {fg}; box-shadow: inset 0 -2px 0 {accent}; background: transparent; }
+notebook > header tab button { min-height: 0; min-width: 0; padding: 1px; margin-left: 4px; color: {muted}; background: transparent; }
+notebook > header tab button:hover { color: {accent}; }
+notebook > stack { background: {bg}; }
+
+/* document bar */
+.doc-bar { background: {bg_dark}; border-bottom: 1px solid {bg_light}; }
+.doc-bar button { min-height: 0; padding: 2px 10px; color: {fg}; background: {bg_light}; border: 1px solid {muted}; border-radius: 4px; box-shadow: none; }
+.doc-bar button:hover { border-color: {accent}; color: {accent}; }
+
+/* controls, dialogs, menus */
+entry, searchentry { background: {bg_dark}; color: {fg}; border: 1px solid {muted}; border-radius: 4px; box-shadow: none; }
+entry:focus-within, searchentry:focus-within { border-color: {accent}; }
+button { background: {bg_light}; color: {fg}; border: 1px solid {muted}; border-radius: 4px; box-shadow: none; background-image: none; }
+button:hover { border-color: {accent}; }
+button.flat, .flat button { background: transparent; border-color: transparent; }
+popover > contents { background: {bg_dark}; color: {fg}; border: 1px solid {muted}; border-radius: 6px; }
+popover button { border-color: transparent; background: transparent; }
+popover button:hover { background: {bg_light}; }
+list, listview { background: transparent; color: {fg}; }
+.picker row:selected { background: {selection}; box-shadow: inset 2px 0 0 {accent}; }
+scrollbar slider { background: {muted}; border-radius: 4px; min-width: 6px; min-height: 6px; }
+scrollbar slider:hover { background: {fg_dim}; }
+separator { background: {bg_light}; }
+tooltip { background: {bg_light}; color: {fg}; border: 1px solid {muted}; }

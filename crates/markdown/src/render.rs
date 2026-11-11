@@ -27,15 +27,17 @@ pub struct Theme {
     pub scheme: ColorScheme,
     /// Colour shown around and behind the document.
     pub page_background: String,
+    /// Colour of links and other accents; GitHub's own when `None`.
+    pub accent: Option<String>,
 }
 
 impl Theme {
     pub fn dark() -> Self {
-        Theme { scheme: ColorScheme::Dark, page_background: "#0d1117".into() }
+        Theme { scheme: ColorScheme::Dark, page_background: "#0d1117".into(), accent: None }
     }
 
     pub fn light() -> Self {
-        Theme { scheme: ColorScheme::Light, page_background: "#ffffff".into() }
+        Theme { scheme: ColorScheme::Light, page_background: "#ffffff".into(), accent: None }
     }
 }
 
@@ -108,6 +110,7 @@ pub fn render_str(md: &str, base_dir: &Path, assets: &Path, theme: &Theme) -> Do
 html {{ color-scheme: {color_scheme}; }}
 body {{ margin: 0; background: {bg}; }}
 .markdown-body {{ box-sizing: border-box; max-width: 900px; margin: 0 auto; padding: 32px 24px; background: transparent; }}
+{accent_css}
 .markdown-body pre:has(> code.language-mermaid) {{ background: transparent !important; text-align: center; overflow: visible; }}
 .markdown-body pre > code.language-mermaid {{ display: block; padding: 0; background: transparent; white-space: normal; overflow: visible; }}
 </style></head><body><article class="markdown-body">{body}</article>
@@ -123,6 +126,11 @@ body {{ margin: 0; background: {bg}; }}
 }})();
 </script></body></html>"#,
         bg = css_color(&theme.page_background),
+        accent_css = theme
+            .accent
+            .as_deref()
+            .map(|a| format!(".markdown-body a {{ color: {}; }}", css_color(a)))
+            .unwrap_or_default(),
     );
     Document { html, base_uri: dir_uri(base_dir), has_mermaid }
 }

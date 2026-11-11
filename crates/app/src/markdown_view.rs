@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use gtk4::prelude::*;
 use gtk4::{gio, glib, Box as GBox, Button, Label, Orientation};
-use launchdeck_markdown::{classify_link, render_file, LinkKind, Theme, READY_TITLE_PREFIX};
+use launchdeck_markdown::{classify_link, render_file, LinkKind, READY_TITLE_PREFIX};
 use webkit6::prelude::*;
 use webkit6::{NavigationPolicyDecision, NavigationType, PolicyDecisionType, WebView};
 
@@ -100,6 +100,7 @@ impl MarkdownTab {
         bar.append(&title);
         bar.append(&window_button);
         bar.append(&edit);
+        bar.add_css_class("doc-bar");
         let root = GBox::new(Orientation::Vertical, 0);
         root.append(&bar);
         root.append(&view);
@@ -147,9 +148,8 @@ impl MarkdownTab {
     }
 
     fn load(&self) {
-        let theme = Theme { page_background: theme::page_background(), ..Theme::dark() };
         self.load_started.set(std::time::Instant::now());
-        let doc = render_file(&self.path, &assets_dir(), &theme);
+        let doc = render_file(&self.path, &assets_dir(), &theme::markdown_theme());
         *self.base_uri.borrow_mut() = doc.base_uri.clone();
         self.view.load_html(&doc.html, Some(&doc.base_uri));
     }

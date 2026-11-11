@@ -112,6 +112,17 @@ fn dark_and_light_use_different_styles() {
 }
 
 #[test]
+fn accent_colours_links_and_is_validated() {
+    let with = Theme { accent: Some("#89b4fa".into()), ..Theme::dark() };
+    let d = render_str("[x](a.md)", Path::new("/d"), &assets(), &with);
+    assert!(d.html.contains(".markdown-body a { color: #89b4fa; }"), "{}", &d.html[..400]);
+    let none = render_str("[x](a.md)", Path::new("/d"), &assets(), &Theme::dark());
+    assert!(!none.html.contains(".markdown-body a { color:"), "no accent rule unless asked");
+    let evil = Theme { accent: Some("red;} </style><script>x()</script>".into()), ..Theme::dark() };
+    assert!(!render_str("x", Path::new("/d"), &assets(), &evil).html.contains("<script>x()"));
+}
+
+#[test]
 fn theme_colour_cannot_break_out_of_the_style_block() {
     let evil = Theme { page_background: "red;} </style><script>x()</script>".into(), ..Theme::dark() };
     let d = render_str("x", Path::new("/d"), &assets(), &evil);

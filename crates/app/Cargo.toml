@@ -13,5 +13,6 @@ path = "src/main.rs"
 gtk4.workspace = true
 vte4.workspace = true
 webkit6.workspace = true
+toml = "1.2"
 launchdeck-core = { path = "../core" }
 launchdeck-markdown = { path = "../markdown" }

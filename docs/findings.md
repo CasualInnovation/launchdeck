@@ -2,6 +2,20 @@
 
 Evidence and learnings recorded as the prototype progresses. Newest first within each section.
 
+## T-12: theme (2026-11-11)
+
+Everything visual now comes from `theme.rs` and `theme.css`; `grep` finds no colour literal in the app crate outside `theme.rs`, and a test checks that `theme.css` contains none and that no placeholder is left unfilled.
+
+Files read (the exact Omarchy theme files, recorded in `docs/architecture.md`):
+- `~/.local/state/omarchy/current/theme/colors.toml`: `mode` (dark or light), `accent`, `selection`, `muted`, `background`, `dark_background`, `lighter_background`, `foreground`, `dark_foreground` and the red, green, yellow, blue, magenta, cyan colours. Used for the window chrome, tabs, dialogs, header, rendered markdown (background, accent link colour, dark or light GitHub styles, Mermaid theme) and as the fallback terminal palette.
+- `~/.local/state/omarchy/current/theme/foot.ini`: the terminal's 16 ANSI colours, cursor and selection (as before).
+- `~/.config/foot/foot.ini`: the terminal font.
+- `$LAUNCHDECK_THEME_DIR` replaces the first directory (a test hook, so a theme can be tried without switching the real Omarchy theme). Missing or invalid values fall back to a built-in dark palette.
+
+Verified by screenshots with the real theme (Catppuccin-style dark, wallpaper `wallhaven-omarchy-21zz2g`) and with a synthetic light theme: sidebar sections, rows with an accent bar on the selected one, tab bar with an accent underline, document bar, project header with the branch in the accent colour, rendered markdown (dark or light, accent links, Mermaid), and the terminal (background and ANSI colours) all change with the theme at the next start. Fixed along the way: the project header did not span the full width, and the tree icons were not vertically centred with their labels.
+
+Not done: following a theme switch while the app is running (it reads the theme at start, as the task says); the picker and file dialogs use the same style sheet but were only checked in the dark theme earlier; fonts other than the terminal's use GTK's default.
+
 ## T-11: pop-out window (2026-11-11)
 
 Verified in the app (debug build, Hyprland 0.56, throwaway project with two pinned documents):

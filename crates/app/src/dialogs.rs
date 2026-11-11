@@ -80,6 +80,7 @@ impl Picker {
         let entry = SearchEntry::builder().placeholder_text(placeholder).hexpand(true).build();
         let list = ListBox::new();
         list.set_selection_mode(gtk4::SelectionMode::Single);
+        list.add_css_class("picker");
         let status = Label::builder().xalign(0.0).css_classes(["dim-label", "caption"]).margin_start(12).margin_bottom(6).build();
         let scroller = ScrolledWindow::builder().child(&list).vexpand(true).build();
         let top = GBox::new(Orientation::Horizontal, 8);
