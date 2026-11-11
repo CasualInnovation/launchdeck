@@ -171,3 +171,85 @@ fn command_lookup() {
     fs::write(&plain, "x").unwrap();
     assert!(!command_exists("plain", &path_var), "not executable");
 }
+
+mod git_and_sessions {
+    use std::fs;
+    use std::path::Path;
+
+    use launchdeck_core::{current_branch, default_launch, git_dir, has_claude_session, Branch, Launch};
+
+    fn write(path: &Path, text: &str) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn named_branch_and_nested_names() {
+        let d = tempfile::tempdir().unwrap();
+        write(&d.path().join(".git/HEAD"), "ref: refs/heads/main\n");
+        assert_eq!(current_branch(d.path()), Some(Branch::Named("main".into())));
+        write(&d.path().join(".git/HEAD"), "ref: refs/heads/feature/login-form\n");
+        assert_eq!(current_branch(d.path()).unwrap().label(), "feature/login-form");
+    }
+
+    #[test]
+    fn detached_head_shows_short_sha() {
+        let d = tempfile::tempdir().unwrap();
+        write(&d.path().join(".git/HEAD"), "0123456789abcdef0123456789abcdef01234567\n");
+        assert_eq!(current_branch(d.path()).unwrap().label(), "detached at 0123456");
+    }
+
+    #[test]
+    fn worktree_git_file_with_absolute_and_relative_gitdir() {
+        let d = tempfile::tempdir().unwrap();
+        let main = d.path().join("main-repo/.git/worktrees/wt");
+        write(&main.join("HEAD"), "ref: refs/heads/task/x\n");
+        let wt = d.path().join("wt");
+        write(&wt.join(".git"), &format!("gitdir: {}\n", main.display()));
+        assert_eq!(current_branch(&wt), Some(Branch::Named("task/x".into())));
+        assert_eq!(git_dir(&wt), Some(main.clone()));
+
+        let rel = d.path().join("rel");
+        write(&rel.join(".git"), "gitdir: ../main-repo/.git/worktrees/wt\n");
+        assert_eq!(current_branch(&rel), Some(Branch::Named("task/x".into())));
+    }
+
+    #[test]
+    fn not_a_repository_or_garbage() {
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(current_branch(d.path()), None);
+        write(&d.path().join(".git/HEAD"), "garbage\n");
+        assert_eq!(current_branch(d.path()), None);
+        write(&d.path().join(".git/HEAD"), "");
+        assert_eq!(current_branch(d.path()), None);
+        write(&d.path().join(".git/HEAD"), "abc\n");
+        assert_eq!(current_branch(d.path()), None, "too short to be a commit id");
+    }
+
+    #[test]
+    fn session_detection_follows_claudes_directory_naming() {
+        let d = tempfile::tempdir().unwrap();
+        let projects = d.path().join("projects");
+        write(&projects.join("-home-me-my-proj/abc.jsonl"), "{}");
+        write(&projects.join("-home-me-empty/memory/note.md"), "x");
+        assert!(has_claude_session(Path::new("/home/me/my.proj"), &projects), "dots become dashes");
+        assert!(!has_claude_session(Path::new("/home/me/empty"), &projects), "no .jsonl, only memory");
+        assert!(!has_claude_session(Path::new("/home/me/none"), &projects));
+    }
+
+    #[test]
+    fn default_launch_choice() {
+        let d = tempfile::tempdir().unwrap();
+        let projects = d.path().join("projects");
+        write(&projects.join("-p-a/s.jsonl"), "{}");
+        let bin = d.path().join("bin/claude");
+        write(&bin, "#!/bin/sh\n");
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
+        let path_var = d.path().join("bin").display().to_string();
+        assert_eq!(default_launch(Path::new("/p/a"), Some(&projects), &path_var), Launch::Continue);
+        assert_eq!(default_launch(Path::new("/p/b"), Some(&projects), &path_var), Launch::New);
+        assert_eq!(default_launch(Path::new("/p/a"), None, &path_var), Launch::New);
+        assert_eq!(default_launch(Path::new("/p/a"), Some(&projects), "/nonexistent"), Launch::Shell);
+    }
+}

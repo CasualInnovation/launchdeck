@@ -1,3 +1,6 @@
+mod project;
+mod terminal;
+mod theme;
 mod ui;
 
 use gtk4::prelude::*;

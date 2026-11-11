@@ -1,17 +1,19 @@
 //! Main window: sidebar (pinned files on top, active projects below) and the main viewport with a
-//! per-project tab bar. The viewport content is a placeholder until the terminal (T-07) and the
-//! markdown view (T-08) are wired in. See docs/architecture.md.
+//! per-project tab bar whose first tab is the project's terminal. See docs/architecture.md.
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::time::Instant;
 
 use gtk4::prelude::*;
 use gtk4::{
-    gdk, glib, Application, ApplicationWindow, Box as GBox, EventControllerKey, Label, ListBox,
-    ListBoxRow, Notebook, Orientation, Paned, ScrolledWindow, SelectionMode, Stack,
+    gdk, glib, Application, ApplicationWindow, Box as GBox, EventControllerKey, Label, ListBox, ListBoxRow,
+    Orientation, Paned, ScrolledWindow, SelectionMode, Stack,
 };
 use launchdeck_core::{WindowState, Workspace};
+
+use crate::project::ProjectView;
 
 const DEFAULT_SIZE: (i32, i32) = (1200, 800);
 const SIDEBAR_WIDTH: i32 = 280;
@@ -24,11 +26,12 @@ struct App {
     projects_list: ListBox,
     header: Label,
     stack: Stack,
-    /// One page per active project, kept alive while the project stays active (T-07 puts the
-    /// terminals in here so switching projects keeps their state).
-    pages: RefCell<HashMap<PathBuf, Notebook>>,
-    /// Set while the lists are being rebuilt or re-selected from code, to ignore selection signals.
+    /// One view per active project, kept alive while the project stays active so switching
+    /// projects only swaps widgets and never restarts a terminal.
+    views: RefCell<HashMap<PathBuf, Rc<ProjectView>>>,
+    /// Set while the lists are being changed from code, to ignore selection signals.
     syncing: Cell<bool>,
+    timing: bool,
 }
 
 pub fn build(app: &Application) {
@@ -37,7 +40,7 @@ pub fn build(app: &Application) {
 
     let pins_list = new_list();
     let projects_list = new_list();
-    let header = Label::builder().xalign(0.0).css_classes(["title-3"]).build();
+    let header = Label::builder().xalign(0.0).use_markup(true).build();
     let stack = Stack::new();
     stack.set_hexpand(true);
     stack.set_vexpand(true);
@@ -79,69 +82,98 @@ pub fn build(app: &Application) {
         projects_list,
         header,
         stack,
-        pages: RefCell::new(HashMap::new()),
+        views: RefCell::new(HashMap::new()),
         syncing: Cell::new(false),
+        timing: std::env::var_os("LAUNCHDECK_TIMING").is_some(),
     });
     me.stack.add_named(&empty_page(), Some(EMPTY_PAGE));
-    me.refresh();
+    me.rebuild();
     me.connect_signals();
     window.present();
     me.focus_viewport();
 }
 
 impl App {
-    /// Rebuild the sidebar from the workspace and show the selected project.
-    fn refresh(&self) {
+    /// Rebuild the sidebar lists from the workspace, add or drop project views, then show the
+    /// selected project. Call after the set of pins or projects changes.
+    fn rebuild(self: &Rc<Self>) {
         self.syncing.set(true);
-        let ws = self.ws.borrow();
-
-        clear(&self.pins_list);
-        if ws.pins().is_empty() {
-            self.pins_list.append(&hint_row("No pinned files"));
-        }
-        for pin in ws.pins() {
-            self.pins_list.append(&item_row(&file_name(&pin.path), &parent_display(&pin.path)));
-        }
-
-        clear(&self.projects_list);
-        if ws.projects().is_empty() {
-            self.projects_list.append(&hint_row("No active projects"));
-        }
-        for project in ws.projects() {
-            self.projects_list.append(&item_row(&project.name(), &parent_display(&project.path)));
-        }
-
-        // pages: add missing, drop the ones no longer active
-        let mut pages = self.pages.borrow_mut();
-        pages.retain(|path, page| {
-            let keep = ws.projects().iter().any(|p| &p.path == path);
-            if !keep {
-                self.stack.remove(page);
+        {
+            let ws = self.ws.borrow();
+            clear(&self.pins_list);
+            if ws.pins().is_empty() {
+                self.pins_list.append(&hint_row("No pinned files"));
             }
-            keep
-        });
-        for project in ws.projects() {
-            pages.entry(project.path.clone()).or_insert_with(|| {
-                let page = project_page(&project.name());
-                self.stack.add_named(&page, Some(&project.path.to_string_lossy()));
-                page
-            });
-        }
+            for pin in ws.pins() {
+                self.pins_list.append(&item_row(&file_name(&pin.path), &parent_display(&pin.path)));
+            }
+            clear(&self.projects_list);
+            if ws.projects().is_empty() {
+                self.projects_list.append(&hint_row("No active projects"));
+            }
+            for project in ws.projects() {
+                self.projects_list.append(&item_row(&project.name(), &parent_display(&project.path)));
+            }
 
-        match ws.selected() {
-            Some(sel) => {
-                self.stack.set_visible_child_name(&sel.path.to_string_lossy());
-                self.header.set_text(&sel.name());
-                if let Some(i) = ws.projects().iter().position(|p| p.path == sel.path) {
-                    self.projects_list.select_row(self.projects_list.row_at_index(i as i32).as_ref());
+            let mut views = self.views.borrow_mut();
+            views.retain(|path, view| {
+                let keep = ws.projects().iter().any(|p| &p.path == path);
+                if !keep {
+                    self.stack.remove(view.widget());
                 }
-            }
-            None => {
-                self.stack.set_visible_child_name(EMPTY_PAGE);
-                self.header.set_text("launchdeck");
+                keep
+            });
+            for project in ws.projects() {
+                views.entry(project.path.clone()).or_insert_with(|| {
+                    let me = Rc::downgrade(self);
+                    let view = ProjectView::new(&project.path, move || {
+                        if let Some(me) = me.upgrade() {
+                            me.update_header();
+                        }
+                    });
+                    self.stack.add_named(view.widget(), Some(&project.path.to_string_lossy()));
+                    view
+                });
             }
         }
         self.syncing.set(false);
+        self.show_selected();
+    }
+
+    /// Show the selected project's page and header, starting its terminal on first use. Does not
+    /// rebuild the sidebar, so keyboard focus in the lists survives.
+    fn show_selected(&self) {
+        self.syncing.set(true);
+        let selected = self.ws.borrow().selected().map(|p| p.path.clone());
+        match &selected {
+            Some(path) => {
+                if let Some(view) = self.views.borrow().get(path).cloned() {
+                    view.ensure_started();
+                }
+                self.stack.set_visible_child_name(&path.to_string_lossy());
+                let idx = self.ws.borrow().projects().iter().position(|p| &p.path == path);
+                if let Some(i) = idx {
+                    self.projects_list.select_row(self.projects_list.row_at_index(i as i32).as_ref());
+                }
+            }
+            None => self.stack.set_visible_child_name(EMPTY_PAGE),
+        }
+        self.syncing.set(false);
+        self.update_header();
+    }
+
+    fn update_header(&self) {
+        let ws = self.ws.borrow();
+        let Some(sel) = ws.selected() else {
+            self.header.set_markup("<b>launchdeck</b>");
+            return;
+        };
+        let name = glib::markup_escape_text(&sel.name());
+        let branch = self.views.borrow().get(&sel.path).and_then(|v| v.branch_label());
+        match branch {
+            Some(b) => self.header.set_markup(&format!("<b>{name}</b>  <span alpha=\"65%\">\u{2387} {}</span>", glib::markup_escape_text(&b))),
+            None => self.header.set_markup(&format!("<b>{name}</b>")),
+        }
     }
 
     fn connect_signals(self: &Rc<Self>) {
@@ -153,7 +185,16 @@ impl App {
             }
             let path = me.ws.borrow().projects().get(row.index() as usize).map(|p| p.path.clone());
             if let Some(path) = path {
-                me.select_project(&path);
+                me.select_project(&path, false);
+            }
+        });
+
+        // Enter or double-click on a project: go into it.
+        let me = self.clone();
+        self.projects_list.connect_row_activated(move |_, row| {
+            let path = me.ws.borrow().projects().get(row.index() as usize).map(|p| p.path.clone());
+            if let Some(path) = path {
+                me.select_project(&path, true);
             }
         });
 
@@ -180,13 +221,51 @@ impl App {
         });
     }
 
-    /// Keys: Ctrl+Alt+Up/Down previous/next project, Ctrl+Alt+1..9 project N,
-    /// Ctrl+Alt+B toggle focus between the sidebar and the viewport.
-    fn on_key(&self, key: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
-        let want = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK;
-        if !state.contains(want) {
-            return glib::Propagation::Proceed;
+    fn selected_view(&self) -> Option<Rc<ProjectView>> {
+        let path = self.ws.borrow().selected().map(|p| p.path.clone())?;
+        self.views.borrow().get(&path).cloned()
+    }
+
+    /// Keys (see CLAUDE.md): Ctrl+Alt+Up/Down project, Ctrl+Alt+1..9 project N, Ctrl+Alt+T
+    /// terminal tab, Ctrl+Alt+Left/Right previous/next tab, Ctrl+Alt+B sidebar focus;
+    /// Ctrl+Shift+T new shell tab, Ctrl+Shift+W close tab, Ctrl+Shift+C/V copy/paste.
+    fn on_key(self: &Rc<Self>, key: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
+        let ctrl_alt = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK;
+        let ctrl_shift = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK;
+        if state.contains(ctrl_alt) {
+            return self.on_ctrl_alt(key);
         }
+        if state.contains(ctrl_shift) && !state.contains(gdk::ModifierType::ALT_MASK) {
+            match key.to_lower() {
+                gdk::Key::t => {
+                    if let Some(v) = self.selected_view() {
+                        v.new_shell_tab();
+                    }
+                }
+                gdk::Key::w => {
+                    if let Some(v) = self.selected_view() {
+                        v.close_current_tab();
+                        v.focus_current();
+                    }
+                }
+                gdk::Key::c => {
+                    if let Some(t) = self.selected_view().and_then(|v| v.current_terminal()) {
+                        t.copy();
+                    }
+                }
+                gdk::Key::v => {
+                    if let Some(t) = self.selected_view().and_then(|v| v.current_terminal()) {
+                        t.paste();
+                    }
+                }
+                _ => return glib::Propagation::Proceed,
+            }
+            return glib::Propagation::Stop;
+        }
+        glib::Propagation::Proceed
+    }
+
+    fn on_ctrl_alt(self: &Rc<Self>, key: gdk::Key) -> glib::Propagation {
         let count = self.ws.borrow().projects().len();
         let current = {
             let ws = self.ws.borrow();
@@ -195,36 +274,64 @@ impl App {
         let target = match key {
             gdk::Key::Up if count > 0 => Some(current.map_or(count - 1, |i| (i + count - 1) % count)),
             gdk::Key::Down if count > 0 => Some(current.map_or(0, |i| (i + 1) % count)),
-            k => k.to_unicode().and_then(|c| c.to_digit(10)).and_then(|d| (d >= 1).then(|| d as usize - 1)).filter(|&i| i < count),
+            k => k
+                .to_unicode()
+                .and_then(|c| c.to_digit(10))
+                .and_then(|d| (d >= 1).then(|| d as usize - 1))
+                .filter(|&i| i < count),
         };
         if let Some(i) = target {
             let path = self.ws.borrow().projects()[i].path.clone();
-            self.select_project(&path);
+            self.select_project(&path, true);
             return glib::Propagation::Stop;
         }
-        if key == gdk::Key::b || key == gdk::Key::B {
-            if self.projects_list.has_focus() || self.pins_list.has_focus() {
-                self.focus_viewport();
-            } else if let Some(row) = self.projects_list.selected_row() {
-                row.grab_focus();
-            } else {
-                self.projects_list.grab_focus();
+        match key.to_lower() {
+            gdk::Key::t => {
+                if let Some(v) = self.selected_view() {
+                    v.show_terminal_tab();
+                }
             }
-            return glib::Propagation::Stop;
+            gdk::Key::Left | gdk::Key::Right => {
+                if let Some(v) = self.selected_view() {
+                    v.step_tab(if key == gdk::Key::Left { -1 } else { 1 });
+                }
+            }
+            gdk::Key::b => {
+                if self.projects_list.has_focus() || self.pins_list.has_focus() || self.projects_list.focus_child().is_some() || self.pins_list.focus_child().is_some() {
+                    self.focus_viewport();
+                } else if let Some(row) = self.projects_list.selected_row() {
+                    row.grab_focus();
+                } else {
+                    self.projects_list.grab_focus();
+                }
+            }
+            _ => return glib::Propagation::Proceed,
         }
-        glib::Propagation::Proceed
+        glib::Propagation::Stop
     }
 
-    fn select_project(&self, path: &Path) {
+    /// Select a project and show it; `enter` also moves keyboard focus into its terminal.
+    fn select_project(&self, path: &Path, enter: bool) {
+        let started = Instant::now();
         if self.ws.borrow_mut().select(path) {
-            self.refresh();
+            self.show_selected();
             self.save();
+            if enter {
+                self.focus_viewport();
+            }
+            if self.timing {
+                let sync_ms = started.elapsed().as_secs_f64() * 1000.0;
+                self.stack.add_tick_callback(move |_, _| {
+                    eprintln!("project switch: {sync_ms:.1} ms to swap, {:.1} ms to next frame", started.elapsed().as_secs_f64() * 1000.0);
+                    glib::ControlFlow::Break
+                });
+            }
         }
     }
 
     fn focus_viewport(&self) {
-        if let Some(child) = self.stack.visible_child() {
-            child.grab_focus();
+        if let Some(v) = self.selected_view() {
+            v.focus_current();
         }
     }
 
@@ -261,7 +368,14 @@ fn section_title(text: &str) -> Label {
 fn item_row(title: &str, subtitle: &str) -> ListBoxRow {
     let b = GBox::new(Orientation::Vertical, 0);
     b.append(&Label::builder().label(title).xalign(0.0).ellipsize(gtk4::pango::EllipsizeMode::End).build());
-    b.append(&Label::builder().label(subtitle).xalign(0.0).css_classes(["dim-label", "caption"]).ellipsize(gtk4::pango::EllipsizeMode::Start).build());
+    b.append(
+        &Label::builder()
+            .label(subtitle)
+            .xalign(0.0)
+            .css_classes(["dim-label", "caption"])
+            .ellipsize(gtk4::pango::EllipsizeMode::Start)
+            .build(),
+    );
     b.set_margin_start(12);
     b.set_margin_end(12);
     b.set_margin_top(4);
@@ -284,15 +398,11 @@ fn clear(list: &ListBox) {
 }
 
 fn empty_page() -> Label {
-    Label::builder().label("No active projects.\nAdd one to start (arrives with T-09).").justify(gtk4::Justification::Center).css_classes(["dim-label"]).build()
-}
-
-/// Per-project tab bar. The terminal tab is always first; T-07 replaces the placeholder.
-fn project_page(name: &str) -> Notebook {
-    let nb = Notebook::new();
-    let body = Label::builder().label(format!("terminal for {name} (T-07)")).css_classes(["dim-label"]).build();
-    nb.append_page(&body, Some(&Label::new(Some("terminal"))));
-    nb
+    Label::builder()
+        .label("No active projects.\nAdd one to start (arrives with T-09).")
+        .justify(gtk4::Justification::Center)
+        .css_classes(["dim-label"])
+        .build()
 }
 
 fn file_name(path: &Path) -> String {

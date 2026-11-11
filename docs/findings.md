@@ -2,6 +2,22 @@
 
 Evidence and learnings recorded as the prototype progresses. Newest first within each section.
 
+## T-07: project terminal and branch header (2026-11-11)
+
+Verified with two throwaway git repos (branches `main` and `feature/x`) and a probe command that records its pid and keeps ticking (`LAUNCHDECK_TERMINAL_CMD` test hook, `XDG_STATE_HOME` sandbox, keys sent with `wtype`, screenshots with `grim`):
+- A project's terminal starts the first time the project is shown, not at app start (only the selected project had a process at start).
+- Switching projects keeps the process: one pid per project after several switches, and the hidden project's counter kept growing (13 to 18 ticks while it was hidden), so nothing is respawned and scrollback stays.
+- Project switch, measured with `LAUNCHDECK_TIMING=1`: 0.2-0.3 ms to swap and 0.3-0.4 ms to the next frame; 3.3 ms for the first switch, which also starts that project's terminal. Budget: < 50 ms.
+- The header shows `name  branch`; `git checkout -b other` in a project updated its header within a second (directory watch on the git dir, because git replaces `HEAD` by renaming a lock file over it).
+- Ctrl+Shift+T opens a shell tab in the project root after the terminal tab; the terminal uses the Omarchy colours and font from `theme.rs`.
+
+Decisions:
+- Which command to start (`core::default_launch`): `claude --continue` if Claude Code has a saved session for the project, a new `claude` session if not, a plain shell if `claude` is not on `PATH`. The saved-session check looks for `*.jsonl` files in `~/.claude/projects/<project path with every character other than letters, digits and - replaced by ->`. That layout is Claude Code's own and not a documented interface; if it changes the app starts a new session instead of continuing one. I chose this over `claude --continue || claude` because a nonzero exit after the user quits Claude Code would have started a second session.
+- When the terminal tab's command exits, the tab gets a shell (once); closing that shell leaves the tab idle. Extra shell tabs close when their shell exits.
+- App shortcuts are listed in `CLAUDE.md`. The sidebar rebuild is separate from selection changes, so arrow-key navigation in the project list keeps focus; Enter or Ctrl+Alt+Up/Down/1..9 also moves focus into the terminal.
+
+Not yet exercised: starting a real Claude Code session from the app (the test hook replaced it). The same code path starts `claude --continue` for a project with a session; try it by adding one of your projects to `state.toml`.
+
 ## T-05: markdown crate (2026-11-10)
 
 `crates/markdown` (package `launchdeck-markdown`): `render_file` / `render_str` return a `Document { html, base_uri, has_mermaid }` for `WebView::load_html`, `classify_link` decides what a clicked link does (same-document anchor, local `.md` as a tab, external to the browser, otherwise blocked), and `READY_TITLE_PREFIX` names the title the page sets when diagrams are drawn. 15 tests pass (`cargo test -p launchdeck-markdown`).
