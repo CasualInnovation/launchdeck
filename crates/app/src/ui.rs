@@ -65,6 +65,7 @@ pub fn build(app: &Application, args: &[String]) {
     stack.set_hexpand(true);
     stack.set_vexpand(true);
 
+    let editor_slot: Rc<RefCell<Option<Box<dyn Fn(Option<String>)>>>> = Rc::default();
     let settings_slot: Rc<RefCell<Option<Box<dyn Fn(launchdeck_core::ThemeMode)>>>> = Rc::default();
     let pin_button = section_button("Pin a markdown file (Ctrl+Alt+M)");
     let add_button = section_button("Add a project (Ctrl+Alt+N)");
@@ -74,14 +75,26 @@ pub fn build(app: &Application, args: &[String]) {
     sidebar.append(&section_title("PROJECTS", &add_button));
     sidebar.append(&tree_scroller(&tree_holder));
     let settings_holder = GBox::new(Orientation::Horizontal, 0);
-    let settings_button = crate::settings::button(ws.theme, {
-        let slot = settings_slot.clone();
-        move |mode| {
-            if let Some(f) = slot.borrow().as_ref() {
-                f(mode);
+    crate::settings::set_editor_setting(ws.editor.clone());
+    let settings_button = crate::settings::button(
+        ws.theme,
+        {
+            let slot = settings_slot.clone();
+            move |mode| {
+                if let Some(f) = slot.borrow().as_ref() {
+                    f(mode);
+                }
             }
-        }
-    });
+        },
+        {
+            let slot = editor_slot.clone();
+            move |editor| {
+                if let Some(f) = slot.borrow().as_ref() {
+                    f(editor);
+                }
+            }
+        },
+    );
     settings_holder.append(&settings_button);
     settings_holder.set_margin_start(6);
     settings_holder.set_margin_top(2);
@@ -189,6 +202,14 @@ pub fn build(app: &Application, args: &[String]) {
         *settings_slot.borrow_mut() = Some(Box::new(move |mode| {
             if let Some(me) = weak.upgrade() {
                 me.set_theme(mode);
+            }
+        }));
+        let weak = Rc::downgrade(&me);
+        *editor_slot.borrow_mut() = Some(Box::new(move |editor| {
+            if let Some(me) = weak.upgrade() {
+                crate::settings::set_editor_setting(editor.clone());
+                me.ws.borrow_mut().editor = editor;
+                me.save();
             }
         }));
     }

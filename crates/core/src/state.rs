@@ -39,6 +39,8 @@ struct StateFile {
     /// Added after version 1 shipped; files without it mean "follow Omarchy".
     #[serde(default)]
     theme: ThemeMode,
+    #[serde(default)]
+    editor: Option<String>,
 }
 
 /// `$XDG_STATE_HOME/launchdeck/state.toml`, falling back to `~/.local/state/launchdeck/state.toml`.
@@ -77,6 +79,7 @@ pub fn load_from(path: &Path) -> Workspace {
         Ok(f) if f.version <= VERSION => {
             let mut ws = Workspace::from_parts(f.pins, f.projects, f.selected, f.window);
             ws.theme = f.theme;
+            ws.editor = f.editor;
             ws
         }
         Ok(f) => {
@@ -110,6 +113,7 @@ pub fn save_to(path: &Path, ws: &Workspace) -> std::io::Result<()> {
         selected: ws.selected_path().map(Path::to_path_buf),
         window: ws.window,
         theme: ws.theme,
+        editor: ws.editor.clone(),
     };
     let text = toml::to_string_pretty(&file).map_err(std::io::Error::other)?;
     let dir = path.parent().unwrap_or_else(|| Path::new("."));

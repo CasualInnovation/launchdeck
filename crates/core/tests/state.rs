@@ -482,3 +482,42 @@ mod theme_setting {
         std::fs::remove_dir_all(&dir).ok();
     }
 }
+
+mod editor_choice {
+    use launchdeck_core::{load_from, resolve_editor, save_to, EditorSource, Workspace};
+
+    #[test]
+    fn setting_beats_visual_beats_editor_beats_nano() {
+        assert_eq!(resolve_editor(Some("hx"), Some("vim"), Some("nvim")).source, EditorSource::Setting);
+        assert_eq!(resolve_editor(None, Some("vim"), Some("nvim")).command, "vim");
+        assert_eq!(resolve_editor(Some("  "), None, Some("nvim")).source, EditorSource::Editor);
+        let d = resolve_editor(None, Some(""), None);
+        assert_eq!((d.command.as_str(), d.source), ("nano", EditorSource::Default));
+        assert!(d.describe().contains("neither $VISUAL nor $EDITOR"));
+    }
+
+    #[test]
+    fn graphical_editors_wait_and_terminal_editors_know_how_to_quit() {
+        let code = resolve_editor(Some("code"), None, None);
+        assert_eq!(code.run_command(), "code --wait");
+        assert_eq!(resolve_editor(Some("code --wait"), None, None).run_command(), "code --wait");
+        assert_eq!(code.quit_keys(), None);
+        let nvim = resolve_editor(Some("/usr/bin/nvim -u NONE"), None, None);
+        assert_eq!(nvim.run_command(), "/usr/bin/nvim -u NONE");
+        assert_eq!(nvim.quit_keys(), Some("\x1b:q\r"));
+        assert_eq!(resolve_editor(Some("mystery"), None, None).quit_keys(), None);
+    }
+
+    #[test]
+    fn the_editor_setting_is_saved() {
+        let dir = std::env::temp_dir().join(format!("launchdeck-editor-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.toml");
+        let mut ws = Workspace::new();
+        assert_eq!(load_from(&path).editor, None);
+        ws.editor = Some("hx".into());
+        save_to(&path, &ws).unwrap();
+        assert_eq!(load_from(&path).editor.as_deref(), Some("hx"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}

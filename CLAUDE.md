@@ -3,7 +3,7 @@
 Follows the global human-in-the-loop workflow in `~/.claude/CLAUDE.md` (spec → architecture → tasks → implement → verify → ship, gate at each phase).
 
 ## Status
-Phase: 4 (Implement): T-01 to T-12 done, T-13 done except the human's key-to-pixel feel check. Next: T-14, a week of real use by the human, then the keep / rewrite / drop decision. Specs, architecture and tasks approved 2026-11-10. Update this line as phases complete.
+Phase: 4 (Implement): T-01 to T-12 and T-15, T-16 done; T-13 and T-17 done except human checks (key-to-pixel feel; editors other than nvim). Next: T-14, a week of real use by the human, then the keep / rewrite / drop decision. Open bug from the human's review: the second preview-to-edit Ctrl+Alt+E needs the keys released first. Specs, architecture and tasks approved 2026-11-10. Update this line as phases complete.
 
 ## Docs
 - `docs/vision.md`, `docs/architecture.md`, `docs/decisions/`, `docs/tasks/`

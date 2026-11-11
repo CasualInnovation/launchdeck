@@ -28,7 +28,8 @@ pub struct ProjectView {
     /// Documents shown in their own window instead of a tab.
     popped: RefCell<HashMap<PathBuf, (Rc<MarkdownTab>, gtk4::ApplicationWindow)>>,
     /// Editor tabs by the file they edit.
-    edits: RefCell<HashMap<PathBuf, vte4::Terminal>>,
+    /// (the terminal, the keys that quit its editor) by edited file
+    edits: RefCell<HashMap<PathBuf, (vte4::Terminal, Option<&'static str>)>>,
     branch: RefCell<Option<Branch>>,
     /// Keeps the HEAD watcher alive.
     monitor: RefCell<Option<gio::FileMonitor>>,
@@ -56,7 +57,7 @@ impl ProjectView {
         view.notebook.connect_page_removed(move |nb, _, _| {
             if let Some(me) = me.upgrade() {
                 me.docs.borrow_mut().retain(|_, tab| nb.page_num(tab.widget()).is_some());
-                me.edits.borrow_mut().retain(|_, term| nb.page_num(term).is_some());
+                me.edits.borrow_mut().retain(|_, (term, _)| nb.page_num(term).is_some());
             }
         });
         view
@@ -171,16 +172,18 @@ impl ProjectView {
 
     /// Open `path` in `$EDITOR` in a tab (or select the tab already editing it).
     pub fn edit_file(self: &Rc<Self>, path: &Path) {
-        let existing = self.edits.borrow().get(path).cloned();
+        let existing = self.edits.borrow().get(path).map(|(t, _)| t.clone());
         if let Some(page) = existing.and_then(|t| self.notebook.page_num(&t)) {
             self.notebook.set_current_page(Some(page));
             self.focus_current();
             return;
         }
         let name = path.file_name().map_or_else(|| "edit".to_owned(), |n| format!("edit {}", n.to_string_lossy()));
-        let argv = ["sh", "-c", "exec ${EDITOR:-nano} \"$1\"", "sh", &path.to_string_lossy()].map(String::from);
+        let editor = crate::settings::editor();
+        // $0 is the command, split into words by the shell so arguments in it work
+        let argv = ["sh", "-c", "exec $0 \"$1\"", &editor.run_command(), &path.to_string_lossy()].map(String::from);
         let term = self.new_command_tab(&name, &argv, true);
-        self.edits.borrow_mut().insert(path.to_path_buf(), term);
+        self.edits.borrow_mut().insert(path.to_path_buf(), (term, editor.quit_keys()));
     }
 
     /// Switch between a document's read view and its editor tab (Ctrl+Alt+E).
@@ -190,7 +193,7 @@ impl ProjectView {
             return;
         }
         let page = self.notebook.nth_page(self.notebook.current_page());
-        let editing = self.edits.borrow().iter().find(|(_, t)| page.as_ref() == Some(t.upcast_ref::<Widget>())).map(|(p, _)| p.clone());
+        let editing = self.edits.borrow().iter().find(|(_, (t, _))| page.as_ref() == Some(t.upcast_ref::<Widget>())).map(|(p, _)| p.clone());
         if let Some(path) = editing {
             self.open_document(&path);
         }
@@ -207,8 +210,8 @@ impl ProjectView {
         if !is_editor {
             return remove();
         }
-        let term = page.clone().downcast::<vte4::Terminal>().ok().map(TerminalView::from_widget);
-        if let (Some(term), Some(keys)) = (&term, editor_quit_keys()) {
+        let quit_keys = self.edits.borrow().values().find(|(t, _)| t.upcast_ref::<Widget>() == page).and_then(|(_, k)| *k);
+        if let (Some(term), Some(keys)) = (page.clone().downcast::<vte4::Terminal>().ok().map(TerminalView::from_widget), quit_keys) {
             term.send(keys);
             return;
         }
@@ -387,7 +390,7 @@ impl ProjectView {
     /// Close the current tab unless it is the terminal (first) tab.
     pub fn close_current_tab(self: &Rc<Self>) {
         let Some(page) = self.notebook.current_page().filter(|&p| p > 0).and_then(|p| self.notebook.nth_page(Some(p))) else { return };
-        let is_editor = self.edits.borrow().values().any(|t| t.upcast_ref::<Widget>() == &page);
+        let is_editor = self.edits.borrow().values().any(|(t, _)| t.upcast_ref::<Widget>() == &page);
         self.close_page(&page, is_editor);
     }
 
@@ -442,19 +445,6 @@ impl ProjectView {
                 page.grab_focus();
             }
         }
-    }
-}
-
-/// The keys that make the user's editor quit, asking about unsaved changes itself. `None` for
-/// editors this does not know.
-fn editor_quit_keys() -> Option<&'static str> {
-    let editor = std::env::var("EDITOR").unwrap_or_else(|_| "nano".into());
-    let name = editor.split_whitespace().next()?.rsplit('/').next()?;
-    match name {
-        "nvim" | "vim" | "vi" | "hx" | "helix" => Some("\x1b:q\r"), // Esc, then :q
-        "nano" => Some("\x18"),                                     // Ctrl+X
-        "micro" => Some("\x11"),                                    // Ctrl+Q
-        _ => None,
     }
 }
 

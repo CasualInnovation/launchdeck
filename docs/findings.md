@@ -272,3 +272,10 @@ Fixes 2, 3 and 6 are verified by build and unit tests only; the middle-click and
 ### T-16 settings button (2026-11-11)
 
 Settings button under the project list (also Ctrl+Alt+S) with Follow Omarchy / Dark / Light. The choice is saved as `theme` in `state.toml` (old files read as Omarchy; test added, 33 core tests). Run in a sandbox: Down+Down+Space switched to Light at once, chrome, terminal and the open markdown page all changed, and `theme = "light"` was in the state file; the next start came up light. The popover first opened clipped at the window edge; it now opens upward. Not covered: a live change of the Omarchy theme itself (needs a restart), the dark palette next to a real Omarchy theme by eye, and a mouse click on the button. The built-in light palette is a plain Catppuccin-style one; the human should judge it.
+
+### T-17 editor choice (2026-11-11)
+
+- Found: the human's `$EDITOR` is `omarchy-launch-editor --inline`, a wrapper that execs the editor named in `~/.local/state/omarchy/defaults/editor` (nvim if none). The quit-key table did not know the wrapper, so closing an editor tab always showed the dialog in their real setup (what they reported). The wrapper now counts as the editor it starts (unit-tested with temp state dirs).
+- With the human's real environment in a sandboxed app: a clean file closed at once without a dialog; a modified one stayed open showing nvim's "Save changes?" prompt.
+- Resolution order: setting, `$VISUAL`, `$EDITOR`, `nano`. Settings popover has an Editor box (Enter confirms; empty means default) and shows "In use: <command> (<source>)". Saved as `editor` in `state.toml`; typing `nvim -u NONE` showed "In use: nvim -u NONE (set here)".
+- Not verified: vim, vi, helix, nano, micro (not installed here; their quit keys are from their documented behaviour) and GUI editors. The wrapper without `--inline` opens a separate terminal window and the tab would end at once.

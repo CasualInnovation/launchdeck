@@ -35,6 +35,8 @@ pub struct Workspace {
     pub window: Option<WindowState>,
     /// Colour theme setting (persisted with the rest of the state).
     pub theme: ThemeMode,
+    /// Editor command chosen in the settings; `None` means use `$VISUAL` / `$EDITOR`.
+    pub editor: Option<String>,
 }
 
 /// What `Workspace::open_path` did with a command-line argument.
