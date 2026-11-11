@@ -3,7 +3,7 @@
 Follows the global human-in-the-loop workflow in `~/.claude/CLAUDE.md` (spec → architecture → tasks → implement → verify → ship, gate at each phase).
 
 ## Status
-Phase: 1 (Spec), 2 (Architecture) and 3 (Tasks) approved 2026-11-10; now in 4 (Implement), working through `docs/tasks/` in order. Update this line as phases complete.
+Phase: 4 (Implement): T-01 to T-12 done, T-13 done except the human's key-to-pixel feel check. Next: T-14, a week of real use by the human, then the keep / rewrite / drop decision. Specs, architecture and tasks approved 2026-11-10. Update this line as phases complete.
 
 ## Docs
 - `docs/vision.md`, `docs/architecture.md`, `docs/decisions/`, `docs/tasks/`
