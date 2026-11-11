@@ -517,16 +517,26 @@ impl App {
             .build();
         let path = path.to_path_buf();
         let window = self.window.clone();
+        let me = Rc::downgrade(self);
         dialog.choose(Some(&self.window), gtk4::gio::Cancellable::NONE, move |answer| {
             if answer == Ok(1) {
-                if let Err(e) = gtk4::gio::File::for_path(&path).trash(gtk4::gio::Cancellable::NONE) {
-                    eprintln!("launchdeck: cannot move {} to the trash: {e}", path.display());
-                    // nothing was deleted: say so instead of failing silently
-                    gtk4::AlertDialog::builder()
-                        .message("Could not move it to the trash")
-                        .detail(format!("{e}\n\nNothing was deleted."))
-                        .build()
-                        .show(Some(&window));
+                match gtk4::gio::File::for_path(&path).trash(gtk4::gio::Cancellable::NONE) {
+                    Ok(()) => {
+                        if let Some(me) = me.upgrade() {
+                            for view in me.views.borrow().values().chain(me.parked.borrow().values()) {
+                                view.forget_path(&path);
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!("launchdeck: cannot move {} to the trash: {e}", path.display());
+                        // nothing was deleted: say so instead of failing silently
+                        gtk4::AlertDialog::builder()
+                            .message("Could not move it to the trash")
+                            .detail(format!("{e}\n\nNothing was deleted."))
+                            .build()
+                            .show(Some(&window));
+                    }
                 }
             }
         });

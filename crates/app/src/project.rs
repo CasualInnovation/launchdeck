@@ -379,6 +379,22 @@ impl ProjectView {
         tab.focus();
     }
 
+    /// `path` (a file, or a folder with everything in it) was moved to the trash: close the
+    /// read-mode tabs and windows of the files that went with it, since there is nothing left to
+    /// show. Editor tabs stay open: they may hold unsaved text, and closing one asks the editor.
+    pub fn forget_path(&self, path: &Path) {
+        let tabs: Vec<_> = self.docs.borrow().iter().filter(|(p, _)| p.starts_with(path)).map(|(_, t)| t.widget().clone()).collect();
+        for widget in tabs {
+            if let Some(page) = self.notebook.page_num(&widget) {
+                self.notebook.remove_page(Some(page));
+            }
+        }
+        let windows: Vec<_> = self.popped.borrow().iter().filter(|(p, _)| p.starts_with(path)).map(|(_, (_, w))| w.clone()).collect();
+        for w in windows {
+            w.close();
+        }
+    }
+
     /// Close every pop-out window of this project (the app is quitting).
     pub fn close_windows(&self) {
         let windows: Vec<_> = self.popped.borrow().values().map(|(_, w)| w.clone()).collect();

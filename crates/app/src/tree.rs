@@ -389,6 +389,13 @@ impl ProjectTree {
                         me.selection.set_selected(pos);
                     }
                 }
+                // Delete on a file or folder moves it to the trash (after asking); on a project it unloads
+                // (handled by the window's key handler before this one)
+                gdk::Key::Delete if row.depth() > 0 => {
+                    if let Some(path) = path_of_row(&row) {
+                        (me.callbacks.delete_entry)(path);
+                    }
+                }
                 gdk::Key::n | gdk::Key::N => {
                     let kind = if key == gdk::Key::N { EntryKind::Folder } else { EntryKind::File };
                     if let Some(dir) = folder_for_new(&row) {

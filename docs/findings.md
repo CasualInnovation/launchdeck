@@ -290,3 +290,11 @@ Human review: `docs/user-findings/post-T-17-human-review.md`.
 - Menu look: Omarchy ships Nautilus with Adwaita-dark, whose menus are plain GTK popover menus with flat items. A first attempt with `GtkPopoverMenu` cut off its last item on this machine (also with no custom CSS), so the menu is a popover of flat buttons with separators styled to match. Not compared side by side with Nautilus or Chromium; Chromium draws its own menus and will always differ.
 - Not verified by the human yet (from their notes): changing the editor in the settings.
 - Not verified at all: Delete on a file that is open in a tab, folders with symlinks, trashing across mounts other than `/home`.
+
+### Second check of T-18 (2026-11-11)
+
+Human: menu feels better; red box and Escape work; Nautilus's menu differs, but many apps draw their own menus, so it only has to look good (no change). Asked: (1) what happens to a trashed file's open tab, (2) Delete on a selected file should delete it.
+
+- Decision (1): a read-mode tab or pop-out window of a trashed file (or of any file inside a trashed folder) closes, since a preview holds no data. An editor tab stays open: it may hold unsaved text, and closing it goes through the editor's own save/discard question (see the editor-close handling), so nothing is lost silently. Pins are left and show "(not found)".
+- Done (2): Delete on a selected file or folder in the tree asks, then moves it to the trash (project rows still unload).
+- Run (home directory test folder, real mouse): opened `a.md` in a tab, selected it in the tree, Delete, confirmed: the file went to the trash and its tab closed. Not run: a trashed file open in an editor tab, a pop-out window of a trashed file, a trashed folder containing open documents.
