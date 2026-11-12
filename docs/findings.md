@@ -298,3 +298,23 @@ Human: menu feels better; red box and Escape work; Nautilus's menu differs, but 
 - Decision (1): a read-mode tab or pop-out window of a trashed file (or of any file inside a trashed folder) closes, since a preview holds no data. An editor tab stays open: it may hold unsaved text, and closing it goes through the editor's own save/discard question (see the editor-close handling), so nothing is lost silently. Pins are left and show "(not found)".
 - Done (2): Delete on a selected file or folder in the tree asks, then moves it to the trash (project rows still unload).
 - Run (home directory test folder, real mouse): opened `a.md` in a tab, selected it in the tree, Delete, confirmed: the file went to the trash and its tab closed. Not run: a trashed file open in an editor tab, a pop-out window of a trashed file, a trashed folder containing open documents.
+
+## Journal triage (2026-11-12)
+
+Source: `~/Projects/JOURNAL.md`, findings section. Handled by the agent (new tasks, in the order I suggest doing them):
+
+| Journal finding | Handling |
+|---|---|
+| View shifts right with several tabs; editor text runs outside the window | T-22 (bug, reproduce first) |
+| Pinned markdown must already exist | T-19 |
+| Change the projects root in settings | T-20 |
+| One icon for every file type | T-21 |
+| opencode as a tab beside Claude Code | T-23 (a terminal tab, so inside the vision) |
+| "Feels snappy but still a prototype" | Noted; material for T-14, no action |
+| Try the app for a while | T-14 (human) |
+
+Not turned into tasks, because each changes scope or the architecture and needs the human's decision (see the questions in the report):
+
+- Status bar with token usage and other agent info (the terminal is the chat surface; usage means reading the agent's data or output, and "agentic first" changes the vision).
+- Overview of the files, tools, MCP servers and skills an agent uses per project, global vs. in the repo, with context in `~/Work` (new feature; sidebar is limited to pins and active projects, and "not a file browser" is a non-goal).
+- Handoff between agents (a workflow question first; the app could surface handoff files later).

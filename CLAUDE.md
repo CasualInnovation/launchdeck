@@ -25,6 +25,9 @@ Phase: 4 (Implement): T-01 to T-12 and T-15, T-16 done; T-13 and T-17 done excep
 - Test hooks: `LAUNCHDECK_TERMINAL_CMD='cmd'` runs a command instead of Claude Code in each project terminal; `LAUNCHDECK_TIMING=1` prints project switch times.
 - State is `$XDG_STATE_HOME/launchdeck/state.toml`; set `XDG_STATE_HOME` to a temp dir to test without touching the real one. Pause: `pkill -x launchdeck` (not `pkill -f`).
 
+## Human journal
+- `~/Projects/JOURNAL.md` is the human's own notes file (to-dos and findings from reviewing and using the projects). Whenever you hand work back to the human for review or a feel check, read it again on the next turn (or when they say they have written findings) and look for new entries about `launchdeck`. Treat new entries as review findings: record them in `docs/findings.md`, turn them into tasks or fixes, and say what you did with each. Never edit the journal; it is the human's file. Entries about other projects are not yours to act on.
+
 ## Conventions
 - Tests live in `tests/`. Every task adds or updates tests.
 
