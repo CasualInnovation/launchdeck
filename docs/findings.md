@@ -318,3 +318,17 @@ Not turned into tasks, because each changes scope or the architecture and needs 
 - Status bar with token usage and other agent info (the terminal is the chat surface; usage means reading the agent's data or output, and "agentic first" changes the vision).
 - Overview of the files, tools, MCP servers and skills an agent uses per project, global vs. in the repo, with context in `~/Work` (new feature; sidebar is limited to pins and active projects, and "not a file browser" is a non-goal).
 - Handoff between agents (a workflow question first; the app could surface handoff files later).
+
+### Journal triage, second round (2026-11-15)
+
+New journal entries (2026-11-12 reorder request, 2026-11-13 and 2026-11-14):
+
+| Journal finding | Handling |
+|---|---|
+| Unload button on projects does not work, remove it | T-24 |
+| Editor setting should be a selector of installed editors | T-25 |
+| Drag and drop reorder; sort by last used, alphabetical, etc. | T-26 |
+| Split features into stages (PoC -> MVP -> RC.1) | Needs the human's decision (stage definitions are a vision matter) |
+| Better workflow for SolidCraft and Godot | Needs the human's decision (new scope; belongs with the earlier agent-context overview question) |
+
+`~/Projects/PERSONAL-PLANNING.md` was read as the human asked; it holds ideas for other projects and nothing for launchdeck, so nothing was taken from it.
