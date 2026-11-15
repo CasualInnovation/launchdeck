@@ -37,6 +37,8 @@ pub struct Workspace {
     pub theme: ThemeMode,
     /// Editor command chosen in the settings; `None` means use `$VISUAL` / `$EDITOR`.
     pub editor: Option<String>,
+    /// Folder offered by "Add project" and used as the start folder of choosers; `None` means `~/Projects`.
+    pub projects_root: Option<PathBuf>,
 }
 
 /// What `Workspace::open_path` did with a command-line argument.

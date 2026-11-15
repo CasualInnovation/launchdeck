@@ -41,6 +41,8 @@ struct StateFile {
     theme: ThemeMode,
     #[serde(default)]
     editor: Option<String>,
+    #[serde(default)]
+    projects_root: Option<PathBuf>,
 }
 
 /// `$XDG_STATE_HOME/launchdeck/state.toml`, falling back to `~/.local/state/launchdeck/state.toml`.
@@ -80,6 +82,7 @@ pub fn load_from(path: &Path) -> Workspace {
             let mut ws = Workspace::from_parts(f.pins, f.projects, f.selected, f.window);
             ws.theme = f.theme;
             ws.editor = f.editor;
+            ws.projects_root = f.projects_root;
             ws
         }
         Ok(f) => {
@@ -114,6 +117,7 @@ pub fn save_to(path: &Path, ws: &Workspace) -> std::io::Result<()> {
         window: ws.window,
         theme: ws.theme,
         editor: ws.editor.clone(),
+        projects_root: ws.projects_root.clone(),
     };
     let text = toml::to_string_pretty(&file).map_err(std::io::Error::other)?;
     let dir = path.parent().unwrap_or_else(|| Path::new("."));

@@ -67,6 +67,7 @@ pub fn build(app: &Application, args: &[String]) {
 
     let editor_slot: Rc<RefCell<Option<Box<dyn Fn(Option<String>)>>>> = Rc::default();
     let settings_slot: Rc<RefCell<Option<Box<dyn Fn(launchdeck_core::ThemeMode)>>>> = Rc::default();
+    let root_slot: Rc<RefCell<Option<Box<dyn Fn(Option<PathBuf>)>>>> = Rc::default();
     let pin_button = section_button("Pin a markdown file (Ctrl+Alt+M), or create a new one (Ctrl+Alt+Shift+M)");
     let add_button = section_button("Add a project (Ctrl+Alt+N)");
     let sidebar = GBox::new(Orientation::Vertical, 0);
@@ -76,6 +77,7 @@ pub fn build(app: &Application, args: &[String]) {
     sidebar.append(&tree_scroller(&tree_holder));
     let settings_holder = GBox::new(Orientation::Horizontal, 0);
     crate::settings::set_editor_setting(ws.editor.clone());
+    crate::settings::set_projects_root_setting(ws.projects_root.clone());
     let settings_button = crate::settings::button(
         ws.theme,
         {
@@ -91,6 +93,14 @@ pub fn build(app: &Application, args: &[String]) {
             move |editor| {
                 if let Some(f) = slot.borrow().as_ref() {
                     f(editor);
+                }
+            }
+        },
+        {
+            let slot = root_slot.clone();
+            move |root| {
+                if let Some(f) = slot.borrow().as_ref() {
+                    f(root);
                 }
             }
         },
@@ -206,6 +216,16 @@ pub fn build(app: &Application, args: &[String]) {
         *settings_slot.borrow_mut() = Some(Box::new(move |mode| {
             if let Some(me) = weak.upgrade() {
                 me.set_theme(mode);
+            }
+        }));
+        let weak = Rc::downgrade(&me);
+        *root_slot.borrow_mut() = Some(Box::new({
+            let weak = weak.clone();
+            move |root| {
+                if let Some(me) = weak.upgrade() {
+                    me.ws.borrow_mut().projects_root = root;
+                    me.save();
+                }
             }
         }));
         let weak = Rc::downgrade(&me);
@@ -591,7 +611,10 @@ impl App {
                 CandidateState::Available
             }
         };
-        let mut candidates: Vec<Candidate> = dialogs::list_folders(&dialogs::projects_dir())
+        let root = dialogs::projects_dir();
+        let folders = dialogs::list_folders(&root);
+        let notice = launchdeck_core::root_problem(&root).or_else(|| folders.is_empty().then(|| format!("There are no folders in {}.", root.display())));
+        let mut candidates: Vec<Candidate> = folders
             .into_iter()
             .map(|path| Candidate { state: state_of(&path), path })
             .collect();
@@ -603,7 +626,7 @@ impl App {
         }
         drop((ws, parked));
         let me = Rc::downgrade(self);
-        dialogs::choose_project(&self.window, candidates, move |path| {
+        dialogs::choose_project(&self.window, candidates, notice, move |path| {
             if let Some(me) = me.upgrade() {
                 me.add_project(&path);
             }
@@ -611,7 +634,8 @@ impl App {
     }
 
     fn ask_pin_file(self: &Rc<Self>) {
-        let start = self.ws.borrow().selected().map(|p| p.path.clone());
+        let root = dialogs::projects_dir();
+        let start = self.ws.borrow().selected().map(|p| p.path.clone()).or_else(|| root.is_dir().then_some(root));
         let me = Rc::downgrade(self);
         dialogs::choose_markdown(&self.window, start.as_deref(), move |path| {
             if let Some(me) = me.upgrade() {

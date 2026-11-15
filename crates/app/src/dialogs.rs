@@ -7,12 +7,9 @@ use std::rc::Rc;
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, Box as GBox, Button, Entry, EventControllerKey, FileDialog, FileFilter, Label, ListBox, ListBoxRow, Orientation, ScrolledWindow, SearchEntry, Window};
 
-/// Where project folders are offered from: `$LAUNCHDECK_PROJECTS_DIR`, else `~/Projects`.
+/// Where project folders are offered from (the setting, see `settings::projects_root`).
 pub fn projects_dir() -> PathBuf {
-    std::env::var_os("LAUNCHDECK_PROJECTS_DIR")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join("Projects")))
-        .unwrap_or_else(|| PathBuf::from("."))
+    crate::settings::projects_root()
 }
 
 /// A folder offered in the chooser and what the app already knows about it.
@@ -231,11 +228,13 @@ fn picker_row(item: &PickerItem) -> ListBoxRow {
 
 /// The project chooser: folders under `~/Projects` (fuzzy search) and a Browse button for any
 /// other folder.
-pub fn choose_project(parent: &impl IsA<Window>, candidates: Vec<Candidate>, on_pick: impl Fn(PathBuf) + 'static) {
+pub fn choose_project(parent: &impl IsA<Window>, candidates: Vec<Candidate>, notice: Option<String>, on_pick: impl Fn(PathBuf) + 'static) {
     let picker = Picker::open(parent, "Add project", "Type to filter folders…", on_pick);
-    let items = candidates
+    // a problem with the projects folder is shown as the first (disabled) row, not as an empty list
+    let notice_row = notice.map(|text| PickerItem { label: "Projects folder".to_owned(), note: format!("{text} Change it in Settings, or use Browse\u{2026}"), enabled: false, payload: PathBuf::new() });
+    let items = notice_row
         .into_iter()
-        .map(|c| {
+        .chain(candidates.into_iter().map(|c| {
             let name = c.path.file_name().map_or_else(|| c.path.display().to_string(), |n| n.to_string_lossy().into_owned());
             let (note, enabled) = match c.state {
                 CandidateState::Available => (c.path.display().to_string(), true),
@@ -243,7 +242,7 @@ pub fn choose_project(parent: &impl IsA<Window>, candidates: Vec<Candidate>, on_
                 CandidateState::Unloaded => (format!("unloaded, terminals still running  ·  {}", c.path.display()), true),
             };
             PickerItem { label: name, note, enabled, payload: c.path }
-        })
+        }))
         .collect();
     picker.set_items(items);
     let (weak_win, on_pick) = (Rc::downgrade(&picker), picker.on_pick.clone());

@@ -536,6 +536,46 @@ mod create_markdown {
     }
 }
 
+mod projects_root {
+    use launchdeck_core::{load_from, resolve_projects_root, root_problem, save_to, Workspace};
+    use std::path::Path;
+
+    #[test]
+    fn order_is_env_then_setting_then_home_projects() {
+        let home = Path::new("/home/u");
+        assert_eq!(resolve_projects_root(None, None, Some(home)), Path::new("/home/u/Projects"));
+        assert_eq!(resolve_projects_root(None, Some(Path::new("/data/code")), Some(home)), Path::new("/data/code"));
+        assert_eq!(resolve_projects_root(Some(Path::new("/t")), Some(Path::new("/data/code")), Some(home)), Path::new("/t"));
+        assert_eq!(resolve_projects_root(None, Some(Path::new("")), Some(home)), Path::new("/home/u/Projects"), "empty means default");
+        assert_eq!(resolve_projects_root(None, None, None), Path::new("."));
+    }
+
+    #[test]
+    fn problems_are_named_and_a_good_folder_has_none() {
+        let d = std::env::temp_dir().join(format!("launchdeck-root-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("file"), "x").unwrap();
+        assert_eq!(root_problem(&d), None);
+        assert!(root_problem(&d.join("missing")).unwrap().contains("does not exist"));
+        assert!(root_problem(&d.join("file")).unwrap().contains("not a folder"));
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn the_setting_is_saved_and_old_files_mean_the_default() {
+        let dir = std::env::temp_dir().join(format!("launchdeck-rootstate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = dir.join("state.toml");
+        let mut ws = Workspace::new();
+        ws.projects_root = Some("/data/code".into());
+        save_to(&file, &ws).unwrap();
+        assert_eq!(load_from(&file).projects_root.as_deref(), Some(Path::new("/data/code")));
+        std::fs::write(&file, "version = 1\n").unwrap();
+        assert_eq!(load_from(&file).projects_root, None);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}
+
 mod theme_setting {
     use launchdeck_core::{load_from, save_to, ThemeMode, Workspace};
 
