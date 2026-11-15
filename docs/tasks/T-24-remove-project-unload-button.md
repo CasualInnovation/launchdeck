@@ -1,5 +1,5 @@
 ---
-status: doing
+status: done
 depends: [T-09]
 ---
 # T-24 - Remove the unload button on project rows

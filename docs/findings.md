@@ -344,3 +344,7 @@ Not verified in the running app. A scripted run was started in a sandbox (temp s
 - Ctrl+Alt+Shift+M showed the existing-file dialog. Cause: `on_ctrl_alt` matches `key.to_lower()`, so the `Key::M` arm could never run; the shortcut is now checked before that match. Not yet confirmed in the running app. The human also reported the `+` button showing the file dialog; the code opens a two-item menu from it, so it is not known whether the menu appeared and the first item was chosen. To be re-checked after the rebuild.
 - The project unload button never worked: it was created without a click handler (T-24 root cause). It is removed; unloading is Delete or right-click "Unload", both asking first.
 - A release instance started before a rebuild keeps running the old code; after changes, quit and start it again. Two instances share one `state.toml` (last save wins), so avoid editing pins or projects in both.
+
+### Human check of T-19 and T-24 (2026-11-15)
+
+Human, after the fixes: Ctrl+Alt+Shift+M opens the save dialog and allows creating a new folder in `~/Projects`; Ctrl+Alt+M still opens the existing-file dialog; the `+` next to pinned files shows the two-item menu and both options work; the unload icon is gone. T-19 and T-24 are `done`. Not yet reported: the unload confirmation (Delete / right-click Unload) and the error box for an existing name.
