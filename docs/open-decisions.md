@@ -1,0 +1,29 @@
+# Open decisions for the human
+
+Collected 2026-11-15. The agent does not decide these; they are walked through together **when the prototype work is done** (after T-14's week of use, which is also where Gate A of `docs/roadmap.md` sits). Each item says what it blocks and the agent's default if nothing is decided. Add the answer next to each item and move it to `docs/findings.md` or an ADR once decided.
+
+## A. Scope and stage (change the vision or the stage)
+
+1. **Stage names and gates.** Is Prototype = PoC, and is the first gate at the T-14 decision? (`docs/roadmap.md`.) Default: yes.
+2. **Status bar with token usage and other agent information** (journal 2026-11-12). Changes the vision ("terminal remains the chat surface"). Needs: where the numbers come from, and whether it belongs in the MVP. Default: MVP candidate, not started.
+3. **Agent context overview per project** (files, tools, MCP servers, skills; global versus in the repo; context in `~/Work`). The vision lists "not a general file browser" as a non-goal. Needs: a defined view, and whether to amend the non-goal. Default: MVP candidate, not started.
+4. **SolidCraft and Godot workflow** (journal 2026-11-13). Needs one concrete example per application of what would help. Default: not started.
+5. **Handoff between agents** (journal 2026-11-12). Needs a convention for handoff files agreed in the workflow first; the app would only display it. Default: not started.
+6. **Who RC.1 is for.** Other Omarchy users (packaging, onboarding) or a polished personal tool? Default: personal tool with an Arch package.
+7. **Which MVP candidates are in, out or later** (the table in `docs/roadmap.md`).
+
+## B. Architecture (would touch an ADR)
+
+8. **The keep / rewrite / drop decision** (T-14) and, with it, the Gate A stack review: VTE against `alacritty_terminal` (ADR 0002), WebKitGTK read-mode (ADR 0003/0004), GTK4 (ADR 0001), session survival (ADR 0006), the state file (ADR 0007).
+9. **Refactor list at Gate A** (moving logic out of `crates/app` into `core`, real `TerminalView` / `RenderedDoc` seams, typed settings and one shortcut table, tests for UI flows). Agent proposes, human approves.
+
+## C. Small product choices the agent made and the human may want to reverse
+
+10. **Pin buttons.** T-24 removes the unload button on projects but keeps the unpin button on pins (the journal only mentions projects).
+11. **Trashed file with an open editor tab.** The tab stays open so unsaved text is not lost; read-mode tabs close (T-18).
+12. **Two shortcuts for pinning** (T-19): Ctrl+Alt+M pins an existing file in one action, Ctrl+Alt+Shift+M creates a new one, and the pin button's menu offers both. Alternative: one dialog with both choices (an extra action for the common case).
+13. **Trash instead of delete** (T-18): recoverable, but unsupported on tmpfs such as `/tmp`.
+
+## D. Checks only the human can do (carried into T-14)
+
+14. Key-to-pixel feel (T-13), editors other than nvim and changing the editor in settings (T-17), the second Ctrl+Alt+E from preview to editor needing the keys released (open bug, needs exact steps), trashing a file that is open in an editor tab or pop-out, T-19's save dialog and menu in the running app, the light theme palette by eye.

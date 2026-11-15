@@ -332,3 +332,9 @@ New journal entries (2026-11-12 reorder request, 2026-11-13 and 2026-11-14):
 | Better workflow for SolidCraft and Godot | Needs the human's decision (new scope; belongs with the earlier agent-context overview question) |
 
 `~/Projects/PERSONAL-PLANNING.md` was read as the human asked; it holds ideas for other projects and nothing for launchdeck, so nothing was taken from it.
+
+### T-19 pin a new markdown file (2026-11-15)
+
+Core: `create_markdown_file` / `markdown_target` (adds `.md` to a name without an extension, creates missing parent folders, refuses an existing file, never writes outside an absolute path without `..`); 5 new tests, 41 in the state test file. App: `choose_new_markdown` (a GTK save dialog, so the user can make folders and pick the location), Ctrl+Alt+Shift+M, and a two-item menu on the pin button; failure shows an alert and pins nothing.
+
+Not verified in the running app. A scripted run was started in a sandbox (temp state dir, own project), but the window could not be focused without risking key presses reaching the human's other windows (the human's own launchdeck and a full-screen browser were open), so it was stopped; no keys are sent to the desktop while the human is using it. The task stays `doing` until the human has tried it. The `wtype`/`hyprctl focuswindow` approach in `docs/performance.md` is only safe when the machine is idle.

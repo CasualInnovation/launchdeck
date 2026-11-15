@@ -462,6 +462,64 @@ mod create {
     }
 }
 
+mod create_markdown {
+    use launchdeck_core::{create_markdown_file, markdown_target, CreateError, Workspace};
+    use std::path::Path;
+
+    fn tmp(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("launchdeck-newmd-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn a_name_without_extension_gets_md_and_others_are_kept() {
+        assert_eq!(markdown_target(Path::new("/a/notes")), Path::new("/a/notes.md"));
+        assert_eq!(markdown_target(Path::new("/a/notes.md")), Path::new("/a/notes.md"));
+        assert_eq!(markdown_target(Path::new("/a/notes.markdown")), Path::new("/a/notes.markdown"));
+    }
+
+    #[test]
+    fn creates_the_file_and_missing_parents_empty() {
+        let d = tmp("new");
+        let f = create_markdown_file(&d.join("deep/er/todo")).unwrap();
+        assert_eq!(f, d.join("deep/er/todo.md"));
+        assert_eq!(std::fs::metadata(&f).unwrap().len(), 0);
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn an_existing_file_is_refused_and_left_alone() {
+        let d = tmp("exists");
+        std::fs::write(d.join("a.md"), "keep").unwrap();
+        assert_eq!(create_markdown_file(&d.join("a.md")), Err(CreateError::Exists));
+        assert_eq!(create_markdown_file(&d.join("a")), Err(CreateError::Exists), "a.md is where `a` would go");
+        assert_eq!(std::fs::read_to_string(d.join("a.md")).unwrap(), "keep");
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn bad_paths_create_nothing() {
+        let d = tmp("bad");
+        assert_eq!(create_markdown_file(Path::new("relative/x.md")), Err(CreateError::NotRelative));
+        assert_eq!(create_markdown_file(&d.join("../escape.md")), Err(CreateError::NotRelative));
+        assert_eq!(create_markdown_file(Path::new("/")), Err(CreateError::Empty));
+        assert!(!d.parent().unwrap().join("escape.md").exists());
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn the_created_file_can_be_pinned_once() {
+        let d = tmp("pin");
+        let f = create_markdown_file(&d.join("p.md")).unwrap();
+        let mut ws = Workspace::new();
+        assert!(ws.add_pin(&f));
+        assert!(!ws.add_pin(&f));
+        std::fs::remove_dir_all(&d).ok();
+    }
+}
+
 mod theme_setting {
     use launchdeck_core::{load_from, save_to, ThemeMode, Workspace};
 

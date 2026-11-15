@@ -63,3 +63,27 @@ pub fn create_entry(parent: &Path, name: &str, kind: EntryKind) -> Result<PathBu
     }
     Ok(target)
 }
+
+/// Where a new markdown file chosen at `path` ends up: a name without an extension gets `.md`.
+pub fn markdown_target(path: &Path) -> PathBuf {
+    if path.extension().is_some() {
+        path.to_path_buf()
+    } else {
+        let mut name = path.file_name().unwrap_or_default().to_os_string();
+        name.push(".md");
+        path.with_file_name(name)
+    }
+}
+
+/// Create an empty markdown file at the absolute `path` (pinning a file that does not exist yet).
+/// Missing parent folders are created. Nothing is touched when the file already exists.
+pub fn create_markdown_file(path: &Path) -> Result<PathBuf, CreateError> {
+    if path.file_name().is_none() {
+        return Err(CreateError::Empty);
+    }
+    let target = markdown_target(path);
+    let name = target.file_name().and_then(|n| n.to_str()).ok_or(CreateError::Empty)?;
+    let parent = target.parent().filter(|p| p.is_absolute() && p.components().all(|c| !matches!(c, Component::ParentDir)));
+    let Some(parent) = parent else { return Err(CreateError::NotRelative) };
+    create_entry(parent, name, EntryKind::File)
+}

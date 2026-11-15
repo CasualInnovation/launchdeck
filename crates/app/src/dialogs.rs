@@ -279,3 +279,22 @@ pub fn choose_markdown(parent: &impl IsA<Window>, start_dir: Option<&Path>, on_p
         }
     });
 }
+
+/// Ask where to create a new markdown file to pin (the dialog lets the user make folders too).
+pub fn choose_new_markdown(parent: &impl IsA<Window>, start_dir: Option<&Path>, on_pick: impl Fn(PathBuf) + 'static) {
+    let filter = FileFilter::new();
+    filter.set_name(Some("Markdown"));
+    filter.add_suffix("md");
+    filter.add_suffix("markdown");
+    let filters = gio::ListStore::new::<FileFilter>();
+    filters.append(&filter);
+    let mut builder = FileDialog::builder().title("Create and pin a new markdown file").accept_label("Create").filters(&filters).default_filter(&filter).initial_name("notes.md");
+    if let Some(dir) = start_dir {
+        builder = builder.initial_folder(&gio::File::for_path(dir));
+    }
+    builder.build().save(Some(parent), gio::Cancellable::NONE, move |res| {
+        if let Some(path) = res.ok().and_then(|f| f.path()) {
+            on_pick(path);
+        }
+    });
+}

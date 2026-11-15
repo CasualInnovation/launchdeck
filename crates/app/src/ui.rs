@@ -67,7 +67,7 @@ pub fn build(app: &Application, args: &[String]) {
 
     let editor_slot: Rc<RefCell<Option<Box<dyn Fn(Option<String>)>>>> = Rc::default();
     let settings_slot: Rc<RefCell<Option<Box<dyn Fn(launchdeck_core::ThemeMode)>>>> = Rc::default();
-    let pin_button = section_button("Pin a markdown file (Ctrl+Alt+M)");
+    let pin_button = section_button("Pin a markdown file (Ctrl+Alt+M), or create a new one (Ctrl+Alt+Shift+M)");
     let add_button = section_button("Add a project (Ctrl+Alt+N)");
     let sidebar = GBox::new(Orientation::Vertical, 0);
     sidebar.append(&section_title("PINNED FILES", &pin_button));
@@ -192,11 +192,8 @@ pub fn build(app: &Application, args: &[String]) {
     });
     {
         let weak = Rc::downgrade(&me);
-        pin_button.connect_clicked(move |_| {
-            if let Some(me) = weak.upgrade() {
-                me.ask_pin_file();
-            }
-        });
+        let pin_menu = pin_menu(&pin_button, weak.clone());
+        pin_button.connect_clicked(move |_| pin_menu.popup());
         let weak = Rc::downgrade(&me);
         add_button.connect_clicked(move |_| {
             if let Some(me) = weak.upgrade() {
@@ -458,6 +455,7 @@ impl App {
             gdk::Key::s => self.settings.popup(),
             gdk::Key::o => self.quick_open(),
             gdk::Key::m => self.ask_pin_file(),
+            gdk::Key::M => self.ask_new_pin_file(),
             gdk::Key::f => {
                 // focus the pinned files (not Ctrl+Alt+P: fcitx5 uses it to toggle preedit); arrow keys move, Enter opens the file
                 if let Some(row) = self.pins_list.row_at_index(0).filter(|r| r.is_selectable()) {
@@ -618,6 +616,34 @@ impl App {
         });
     }
 
+    /// Create a new markdown file where the user chooses, pin it and open it in the editor (an
+    /// empty file has nothing to read). Nothing is pinned when the file cannot be created.
+    fn ask_new_pin_file(self: &Rc<Self>) {
+        let start = self.ws.borrow().selected().map(|p| p.path.clone()).and_then(|p| p.parent().map(Path::to_path_buf)).filter(|p| p.is_dir()).unwrap_or_else(dialogs::projects_dir);
+        let me = Rc::downgrade(self);
+        dialogs::choose_new_markdown(&self.window, Some(&start), move |path| {
+            if let Some(me) = me.upgrade() {
+                me.create_and_pin(&path);
+            }
+        });
+    }
+
+    fn create_and_pin(self: &Rc<Self>, path: &Path) {
+        match launchdeck_core::create_markdown_file(path) {
+            Ok(file) => {
+                self.pin(&file);
+                match self.selected_view() {
+                    Some(view) => view.edit_file(&file),
+                    None => eprintln!("launchdeck: pinned {}; add a project to open it", file.display()),
+                }
+            }
+            Err(e) => {
+                eprintln!("launchdeck: cannot create {}: {e}", path.display());
+                gtk4::AlertDialog::builder().message("Could not create the file").detail(format!("{e}\n\nNothing was pinned.")).build().show(Some(&self.window));
+            }
+        }
+    }
+
     /// Add (or reload) a project and go into it. A reloaded project returns to the position it
     /// was unloaded from.
     fn add_project(self: &Rc<Self>, path: &Path) {
@@ -751,6 +777,34 @@ fn section_title(text: &str, button: &Button) -> GBox {
     b.set_margin_top(6);
     b.set_margin_bottom(2);
     b
+}
+
+/// The popover under the pin button: pin an existing file or create a new one.
+fn pin_menu(button: &Button, app: std::rc::Weak<App>) -> gtk4::Popover {
+    let popover = gtk4::Popover::new();
+    popover.add_css_class("menu");
+    popover.set_has_arrow(false);
+    let menu = GBox::new(Orientation::Vertical, 0);
+    type Action = fn(&Rc<App>);
+    for (label, run) in [("Pin Existing File\u{2026}  Ctrl+Alt+M", App::ask_pin_file as Action), ("Create New File\u{2026}  Ctrl+Alt+Shift+M", App::ask_new_pin_file as Action)] {
+        let b = Button::with_label(label);
+        b.set_has_frame(false);
+        b.add_css_class("menu-item");
+        if let Some(l) = b.child().and_downcast::<Label>() {
+            l.set_xalign(0.0);
+        }
+        let (p, app) = (popover.clone(), app.clone());
+        b.connect_clicked(move |_| {
+            p.popdown();
+            if let Some(app) = app.upgrade() {
+                run(&app);
+            }
+        });
+        menu.append(&b);
+    }
+    popover.set_child(Some(&menu));
+    popover.set_parent(button);
+    popover
 }
 
 fn section_button(tooltip: &str) -> Button {
