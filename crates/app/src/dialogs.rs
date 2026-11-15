@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gtk4::prelude::*;
-use gtk4::{gdk, gio, Box as GBox, Button, EventControllerKey, FileDialog, FileFilter, Label, ListBox, ListBoxRow, Orientation, ScrolledWindow, SearchEntry, Window};
+use gtk4::{gdk, gio, Box as GBox, Button, Entry, EventControllerKey, FileDialog, FileFilter, Label, ListBox, ListBoxRow, Orientation, ScrolledWindow, SearchEntry, Window};
 
 /// Where project folders are offered from: `$LAUNCHDECK_PROJECTS_DIR`, else `~/Projects`.
 pub fn projects_dir() -> PathBuf {
@@ -280,21 +280,122 @@ pub fn choose_markdown(parent: &impl IsA<Window>, start_dir: Option<&Path>, on_p
     });
 }
 
-/// Ask where to create a new markdown file to pin (the dialog lets the user make folders too).
+/// Ask where to create a new markdown file to pin: a folder and a name. A name that is taken
+/// turns the box red and disables Create, so an existing file can never be replaced from here
+/// (GTK's own save dialog would offer to replace it).
 pub fn choose_new_markdown(parent: &impl IsA<Window>, start_dir: Option<&Path>, on_pick: impl Fn(PathBuf) + 'static) {
-    let filter = FileFilter::new();
-    filter.set_name(Some("Markdown"));
-    filter.add_suffix("md");
-    filter.add_suffix("markdown");
-    let filters = gio::ListStore::new::<FileFilter>();
-    filters.append(&filter);
-    let mut builder = FileDialog::builder().title("Create and pin a new markdown file").accept_label("Create").filters(&filters).default_filter(&filter).initial_name("notes.md");
-    if let Some(dir) = start_dir {
-        builder = builder.initial_folder(&gio::File::for_path(dir));
+    use launchdeck_core::{check_new_markdown, CreateError};
+    let folder = Rc::new(RefCell::new(start_dir.map(Path::to_path_buf).unwrap_or_else(projects_dir)));
+    let win = Window::builder().transient_for(parent).modal(true).title("Create and pin a new markdown file").default_width(520).resizable(false).build();
+    let folder_label = Label::builder().xalign(0.0).hexpand(true).ellipsize(gtk4::pango::EllipsizeMode::Start).build();
+    let change = Button::with_label("Change folder\u{2026}");
+    let entry = Entry::builder().text("notes.md").hexpand(true).build();
+    let message = Label::builder().xalign(0.0).css_classes(["dim-label", "caption"]).build();
+    let cancel = Button::with_label("Cancel");
+    let create = Button::with_label("Create");
+    create.add_css_class("suggested-action");
+
+    let folder_row = GBox::new(Orientation::Horizontal, 8);
+    folder_row.append(&Label::new(Some("Folder")));
+    folder_row.append(&folder_label);
+    folder_row.append(&change);
+    let name_row = GBox::new(Orientation::Horizontal, 8);
+    name_row.append(&Label::new(Some("Name  ")));
+    name_row.append(&entry);
+    let buttons = GBox::new(Orientation::Horizontal, 8);
+    buttons.set_halign(gtk4::Align::End);
+    buttons.append(&cancel);
+    buttons.append(&create);
+    let root = GBox::new(Orientation::Vertical, 10);
+    for m in [&root] {
+        m.set_margin_top(14);
+        m.set_margin_bottom(14);
+        m.set_margin_start(14);
+        m.set_margin_end(14);
     }
-    builder.build().save(Some(parent), gio::Cancellable::NONE, move |res| {
-        if let Some(path) = res.ok().and_then(|f| f.path()) {
-            on_pick(path);
+    root.append(&folder_row);
+    root.append(&name_row);
+    root.append(&message);
+    root.append(&buttons);
+    win.set_child(Some(&root));
+
+    // Re-check on every change of the name or the folder; the result is only shown, nothing is created here.
+    let validate: Rc<dyn Fn()> = Rc::new({
+        let (folder, entry, message, create, folder_label) = (folder.clone(), entry.clone(), message.clone(), create.clone(), folder_label.clone());
+        move || {
+            folder_label.set_text(&folder.borrow().display().to_string());
+            match check_new_markdown(&folder.borrow(), &entry.text()) {
+                Ok(target) => {
+                    entry.remove_css_class("error");
+                    message.set_text(&format!("Creates {}", target.display()));
+                    create.set_sensitive(true);
+                }
+                Err(e) => {
+                    // an empty name is just unfinished; anything else is a problem worth showing in red
+                    if e == CreateError::Empty {
+                        entry.remove_css_class("error");
+                    } else {
+                        entry.add_css_class("error");
+                    }
+                    message.set_text(&if e == CreateError::Exists { "That name is taken in this folder.".to_owned() } else { e.to_string() });
+                    create.set_sensitive(false);
+                }
+            }
         }
     });
+    validate();
+    entry.connect_changed({
+        let validate = validate.clone();
+        move |_| validate()
+    });
+    change.connect_clicked({
+        let (win, folder, validate) = (win.clone(), folder.clone(), validate.clone());
+        move |_| {
+            let dialog = FileDialog::builder().title("Folder for the new file").accept_label("Select").initial_folder(&gio::File::for_path(&*folder.borrow())).build();
+            let (folder, validate) = (folder.clone(), validate.clone());
+            dialog.select_folder(Some(&win), gio::Cancellable::NONE, move |res| {
+                if let Some(path) = res.ok().and_then(|f| f.path()) {
+                    *folder.borrow_mut() = path;
+                    validate();
+                }
+            });
+        }
+    });
+    let pick = {
+        let (win, folder, entry) = (win.clone(), folder.clone(), entry.clone());
+        move || {
+            if let Ok(target) = check_new_markdown(&folder.borrow(), &entry.text()) {
+                on_pick(target);
+                win.close();
+            }
+        }
+    };
+    create.connect_clicked(move |_| pick());
+    entry.connect_activate({
+        let create = create.clone();
+        move |_| {
+            if create.is_sensitive() {
+                create.emit_clicked();
+            }
+        }
+    });
+    cancel.connect_clicked({
+        let win = win.clone();
+        move |_| win.close()
+    });
+    let keys = EventControllerKey::new();
+    keys.connect_key_pressed({
+        let win = win.clone();
+        move |_, key, _, _| {
+            if key == gdk::Key::Escape {
+                win.close();
+                return gtk4::glib::Propagation::Stop;
+            }
+            gtk4::glib::Propagation::Proceed
+        }
+    });
+    win.add_controller(keys);
+    win.present();
+    entry.grab_focus();
+    entry.select_region(0, 5); // the name without ".md"
 }

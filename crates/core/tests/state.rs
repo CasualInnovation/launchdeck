@@ -463,7 +463,7 @@ mod create {
 }
 
 mod create_markdown {
-    use launchdeck_core::{create_markdown_file, markdown_target, CreateError, Workspace};
+    use launchdeck_core::{check_new_markdown, create_markdown_file, markdown_target, CreateError, Workspace};
     use std::path::Path;
 
     fn tmp(name: &str) -> std::path::PathBuf {
@@ -506,6 +506,22 @@ mod create_markdown {
         assert_eq!(create_markdown_file(&d.join("../escape.md")), Err(CreateError::NotRelative));
         assert_eq!(create_markdown_file(Path::new("/")), Err(CreateError::Empty));
         assert!(!d.parent().unwrap().join("escape.md").exists());
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn the_check_names_the_problem_without_creating_anything() {
+        let d = tmp("check");
+        std::fs::write(d.join("taken.md"), "keep").unwrap();
+        assert_eq!(check_new_markdown(&d, "fresh"), Ok(d.join("fresh.md")));
+        assert_eq!(check_new_markdown(&d, " sub/dir/x.md "), Ok(d.join("sub/dir/x.md")));
+        assert_eq!(check_new_markdown(&d, "taken.md"), Err(CreateError::Exists));
+        assert_eq!(check_new_markdown(&d, "taken"), Err(CreateError::Exists), "taken.md is where `taken` would go");
+        assert_eq!(check_new_markdown(&d, ""), Err(CreateError::Empty));
+        assert_eq!(check_new_markdown(&d, "dir/"), Err(CreateError::Empty));
+        assert_eq!(check_new_markdown(&d, "/etc/x"), Err(CreateError::NotRelative));
+        assert_eq!(check_new_markdown(&d, "../x"), Err(CreateError::NotRelative));
+        assert!(!d.join("fresh.md").exists() && !d.join("sub").exists());
         std::fs::remove_dir_all(&d).ok();
     }
 

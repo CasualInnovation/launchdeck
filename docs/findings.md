@@ -348,3 +348,7 @@ Not verified in the running app. A scripted run was started in a sandbox (temp s
 ### Human check of T-19 and T-24 (2026-11-15)
 
 Human, after the fixes: Ctrl+Alt+Shift+M opens the save dialog and allows creating a new folder in `~/Projects`; Ctrl+Alt+M still opens the existing-file dialog; the `+` next to pinned files shows the two-item menu and both options work; the unload icon is gone. T-19 and T-24 are `done`. Not yet reported: the unload confirmation (Delete / right-click Unload) and the error box for an existing name.
+
+### T-19 follow-up: no replace prompt (2026-11-15)
+
+Human: the new-file dialog asked whether to replace an existing file; that risks data loss and must not be offered. The prompt came from GTK's save dialog, which cannot be switched off, so the dialog is now our own (`dialogs::choose_new_markdown`): folder row with "Change folder…", a name box, and a live check (`launchdeck_core::check_new_markdown`, 42 tests in the state test file). A taken name (also `a` when `a.md` exists) turns the box red, says "That name is taken in this folder." and disables Create and Enter; empty names only disable Create; `..` and absolute names are refused. The dialog never writes anything; the file is created by `create_markdown_file`, which refuses existing files and uses `create_new`. Not yet seen in the running app. While testing, a bug in my first version of the check wrote an empty `/tmp/escape.md`; I removed it and the test now covers `..` in the folder.

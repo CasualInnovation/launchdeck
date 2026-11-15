@@ -75,15 +75,31 @@ pub fn markdown_target(path: &Path) -> PathBuf {
     }
 }
 
+/// Check, without touching the disk, where a new markdown file called `name` in `folder` would go
+/// (`.md` added when the name has no extension). A name may contain `/` to put the file in
+/// folders that do not exist yet.
+pub fn check_new_markdown(folder: &Path, name: &str) -> Result<PathBuf, CreateError> {
+    let name = name.trim();
+    if name.is_empty() || name.ends_with('/') {
+        return Err(CreateError::Empty);
+    }
+    let rel = Path::new(name);
+    if !rel.components().all(|c| matches!(c, Component::Normal(_))) || name.contains("//") || !folder.is_absolute() || folder.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err(CreateError::NotRelative);
+    }
+    let target = markdown_target(&folder.join(rel));
+    if target.exists() {
+        return Err(CreateError::Exists);
+    }
+    Ok(target)
+}
+
 /// Create an empty markdown file at the absolute `path` (pinning a file that does not exist yet).
 /// Missing parent folders are created. Nothing is touched when the file already exists.
 pub fn create_markdown_file(path: &Path) -> Result<PathBuf, CreateError> {
-    if path.file_name().is_none() {
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else {
         return Err(CreateError::Empty);
-    }
-    let target = markdown_target(path);
-    let name = target.file_name().and_then(|n| n.to_str()).ok_or(CreateError::Empty)?;
-    let parent = target.parent().filter(|p| p.is_absolute() && p.components().all(|c| !matches!(c, Component::ParentDir)));
-    let Some(parent) = parent else { return Err(CreateError::NotRelative) };
-    create_entry(parent, name, EntryKind::File)
+    };
+    let target = check_new_markdown(parent, name)?;
+    create_entry(parent, &target.file_name().unwrap_or_default().to_string_lossy(), EntryKind::File)
 }
