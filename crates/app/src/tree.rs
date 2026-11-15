@@ -240,14 +240,8 @@ impl ProjectTree {
             content.append(&entry);
             expander.set_child(Some(&content));
             expander.set_hexpand(true);
-            let unload = Button::from_icon_name("window-close-symbolic");
-            unload.set_has_frame(false);
-            unload.set_focusable(false);
-            unload.set_valign(gtk4::Align::Center);
-            unload.set_tooltip_text(Some("Unload (keeps its terminals running)"));
             let row = GBox::new(Orientation::Horizontal, 2);
             row.append(&expander);
-            row.append(&unload);
             item.set_child(Some(&row));
 
             // the name box of a new file / folder: Enter creates, Escape or leaving cancels
@@ -288,7 +282,6 @@ impl ProjectTree {
             let Some(info) = tree_row.item().and_downcast::<gio::FileInfo>() else { return };
             let Some(row) = item.child().and_downcast::<GBox>() else { return };
             let expander = row.first_child().and_downcast::<TreeExpander>().expect("expander");
-            let unload = row.last_child().and_downcast::<Button>().expect("button");
             let content = expander.child().and_downcast::<GBox>().expect("content");
             let icon = content.first_child().and_downcast::<Image>().expect("icon");
             let text = icon.next_sibling().and_downcast::<GBox>().expect("text");
@@ -301,7 +294,6 @@ impl ProjectTree {
             text.set_visible(pending.is_none());
             entry.set_visible(pending.is_some());
             if let Some(kind) = pending {
-                unload.set_visible(false);
                 icon.set_visible(true);
                 icon.set_icon_name(Some(if kind == "folder" { "folder-symbolic" } else { "text-x-generic-symbolic" }));
                 entry.set_text("");
@@ -315,7 +307,6 @@ impl ProjectTree {
             let path = file_of(&info).and_then(|f| f.path()).unwrap_or_default();
             let is_dir = info.file_type() == gio::FileType::Directory;
             let is_root = tree_row.depth() == 0;
-            unload.set_visible(is_root);
             note.set_visible(is_root);
             for l in [&title, &note] {
                 l.remove_css_class("dim-label");

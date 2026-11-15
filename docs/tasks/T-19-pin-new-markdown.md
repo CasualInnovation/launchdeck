@@ -16,6 +16,8 @@ Pinning a markdown file no longer requires the file to exist: the human can crea
 - [x] Core logic (validation, parent creation) has unit tests; nothing is created if pinning fails.
 
 ## Status
+Bug found by the human's first try (2026-11-15): Ctrl+Alt+Shift+M opened the old dialog because the key handler lowercases the key before matching, so the Shift variant was unreachable. Fixed by checking for `M` before the lowercase match.
+
 Built; `cargo test --workspace` passes (core: 41 tests, 5 of them new). **Not exercised in the running app**: a scripted run was abandoned because the test window could not be given focus without sending keys to the human's own windows. The human should check: Ctrl+Alt+Shift+M and the pin-button menu, the save dialog (start folder, typing a name without extension, creating a folder), that the new file is pinned and opens in the editor, and the error box when the name exists.
 
 ## How to verify

@@ -170,7 +170,7 @@ pub fn build(app: &Application, args: &[String]) {
             }),
             unload_project: Box::new(move |p| {
                 if let Some(me) = w6.upgrade() {
-                    me.unload(&p);
+                    me.ask_unload(&p);
                 }
             }),
         });
@@ -369,7 +369,7 @@ impl App {
             }
             // Delete in the sidebar unloads a project or unpins a file
             if let Some(path) = self.tree.focused_project() {
-                self.unload(&path);
+                self.ask_unload(&path);
                 return glib::Propagation::Stop;
             }
             if let Some(path) = pin_path() {
@@ -428,6 +428,11 @@ impl App {
             self.select_project(&path, true);
             return glib::Propagation::Stop;
         }
+        // Shift matters for this one only; everything else below ignores it
+        if key == gdk::Key::M {
+            self.ask_new_pin_file();
+            return glib::Propagation::Stop;
+        }
         match key.to_lower() {
             gdk::Key::t => {
                 if let Some(v) = self.selected_view() {
@@ -455,7 +460,6 @@ impl App {
             gdk::Key::s => self.settings.popup(),
             gdk::Key::o => self.quick_open(),
             gdk::Key::m => self.ask_pin_file(),
-            gdk::Key::M => self.ask_new_pin_file(),
             gdk::Key::f => {
                 // focus the pinned files (not Ctrl+Alt+P: fcitx5 uses it to toggle preedit); arrow keys move, Enter opens the file
                 if let Some(row) = self.pins_list.row_at_index(0).filter(|r| r.is_selectable()) {
@@ -673,6 +677,24 @@ impl App {
             self.save();
             self.rebuild();
         }
+    }
+
+    /// Ask first: unloading by mistake loses the project's place in the list (its terminals keep running).
+    fn ask_unload(self: &Rc<Self>, path: &Path) {
+        let dialog = gtk4::AlertDialog::builder()
+            .message(format!("Unload \u{201c}{}\u{201d}?", file_name(path)))
+            .detail("It leaves the project list. Its terminals keep running and no files are touched; add it again to bring it back.")
+            .buttons(["Cancel", "Unload"])
+            .cancel_button(0)
+            .default_button(0)
+            .build();
+        let path = path.to_path_buf();
+        let me = Rc::downgrade(self);
+        dialog.choose(Some(&self.window), gtk4::gio::Cancellable::NONE, move |answer| {
+            if let (Ok(1), Some(me)) = (answer, me.upgrade()) {
+                me.unload(&path);
+            }
+        });
     }
 
     /// Remove a project from the window. Its terminals keep running and no files are touched; a

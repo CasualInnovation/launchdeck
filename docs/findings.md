@@ -338,3 +338,9 @@ New journal entries (2026-11-12 reorder request, 2026-11-13 and 2026-11-14):
 Core: `create_markdown_file` / `markdown_target` (adds `.md` to a name without an extension, creates missing parent folders, refuses an existing file, never writes outside an absolute path without `..`); 5 new tests, 41 in the state test file. App: `choose_new_markdown` (a GTK save dialog, so the user can make folders and pick the location), Ctrl+Alt+Shift+M, and a two-item menu on the pin button; failure shows an alert and pins nothing.
 
 Not verified in the running app. A scripted run was started in a sandbox (temp state dir, own project), but the window could not be focused without risking key presses reaching the human's other windows (the human's own launchdeck and a full-screen browser were open), so it was stopped; no keys are sent to the desktop while the human is using it. The task stays `doing` until the human has tried it. The `wtype`/`hyprctl focuswindow` approach in `docs/performance.md` is only safe when the machine is idle.
+
+### First human try of T-19 and the unload button (2026-11-15)
+
+- Ctrl+Alt+Shift+M showed the existing-file dialog. Cause: `on_ctrl_alt` matches `key.to_lower()`, so the `Key::M` arm could never run; the shortcut is now checked before that match. Not yet confirmed in the running app. The human also reported the `+` button showing the file dialog; the code opens a two-item menu from it, so it is not known whether the menu appeared and the first item was chosen. To be re-checked after the rebuild.
+- The project unload button never worked: it was created without a click handler (T-24 root cause). It is removed; unloading is Delete or right-click "Unload", both asking first.
+- A release instance started before a rebuild keeps running the old code; after changes, quit and start it again. Two instances share one `state.toml` (last save wins), so avoid editing pins or projects in both.
