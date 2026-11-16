@@ -187,10 +187,16 @@ pub fn build(app: &Application, args: &[String]) {
                     me.ask_unload(&p);
                 }
             }),
+            // Changing the rows inside the drop handler would destroy the row that is still being
+            // dragged and leave the drag unfinished (the window then ignores the mouse and keys), so
+            // the move runs once the drop has completed.
             move_project: Box::new(move |dragged, onto| {
-                if let Some(me) = w10.upgrade() {
-                    me.move_project_onto(&dragged, &onto);
-                }
+                let weak = w10.clone();
+                glib::idle_add_local_once(move || {
+                    if let Some(me) = weak.upgrade() {
+                        me.move_project_onto(&dragged, &onto);
+                    }
+                });
             }),
         });
         tree_holder.set_child(Some(tree.widget()));
@@ -308,13 +314,14 @@ impl App {
                 let drop = gtk4::DropTarget::new(String::static_type(), gdk::DragAction::MOVE);
                 drop.connect_drop(move |_, value, _, _| {
                     let Some(dragged) = value.get::<String>().ok().and_then(|s| s.strip_prefix(PIN_DRAG_PREFIX).map(PathBuf::from)) else { return false };
-                    match weak_drop.upgrade() {
-                        Some(me) => {
+                    // after the drop has completed, see the project drop in `App::new`
+                    let (weak, onto) = (weak_drop.clone(), onto.clone());
+                    glib::idle_add_local_once(move || {
+                        if let Some(me) = weak.upgrade() {
                             me.move_pin_onto(&dragged, &onto);
-                            true
                         }
-                        None => false,
-                    }
+                    });
+                    true
                 });
                 row.add_controller(drop);
                 self.pins_list.append(&row);
