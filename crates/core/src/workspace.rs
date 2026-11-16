@@ -1,6 +1,46 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::state::{ThemeMode, WindowState};
+
+/// How a list is sorted when the user asks for it. Sorting rearranges the saved order once; the
+/// order can then be adjusted by hand (the lists do not re-sort by themselves while you work).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SortKey {
+    /// By name, case-insensitive.
+    Alphabetical,
+    /// Most recently entered project / opened pin first.
+    LastUsed,
+    /// Most recently added first.
+    RecentlyAdded,
+}
+
+/// When a project or pin was added and last used, in seconds since the Unix epoch (0: unknown).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Stamp {
+    pub added: u64,
+    pub last_used: u64,
+}
+
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+fn sort_name(path: &Path) -> String {
+    path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned()).to_lowercase()
+}
+
+/// Sort `items` in place by `key`. The sort is stable, so equal items keep their current order;
+/// a missing time (0) sorts last for the time-based keys.
+fn sort_paths(items: &mut [PathBuf], key: SortKey, stamps: &HashMap<PathBuf, Stamp>) {
+    let stamp = |p: &PathBuf| stamps.get(p).copied().unwrap_or_default();
+    match key {
+        SortKey::Alphabetical => items.sort_by(|a, b| sort_name(a).cmp(&sort_name(b)).then_with(|| a.cmp(b))),
+        SortKey::LastUsed => items.sort_by_key(|p| std::cmp::Reverse(stamp(p).last_used)),
+        SortKey::RecentlyAdded => items.sort_by_key(|p| std::cmp::Reverse(stamp(p).added)),
+    }
+}
 
 /// A project folder in the active list.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +79,7 @@ pub struct Workspace {
     pub editor: Option<String>,
     /// Folder offered by "Add project" and used as the start folder of choosers; `None` means `~/Projects`.
     pub projects_root: Option<PathBuf>,
+    stamps: HashMap<PathBuf, Stamp>,
 }
 
 /// What `Workspace::open_path` did with a command-line argument.
@@ -81,6 +122,7 @@ impl Workspace {
         if self.pins.iter().any(|p| p.path == path) {
             return false;
         }
+        self.stamps.entry(path.clone()).or_insert(Stamp { added: now(), last_used: 0 });
         self.pins.push(Pin { path });
         true
     }
@@ -90,6 +132,7 @@ impl Workspace {
         let path = absolute(path.as_ref());
         let before = self.pins.len();
         self.pins.retain(|p| p.path != path);
+        self.stamps.remove(&path);
         self.pins.len() != before
     }
 
@@ -123,6 +166,7 @@ impl Workspace {
         if self.selected.is_none() {
             self.selected = Some(path.clone());
         }
+        self.stamps.entry(path.clone()).or_insert(Stamp { added: now(), last_used: 0 });
         self.projects.push(Project { path });
         true
     }
@@ -145,6 +189,7 @@ impl Workspace {
         let path = absolute(path.as_ref());
         let idx = self.projects.iter().position(|p| p.path == path)?;
         self.projects.remove(idx);
+        self.stamps.remove(&path);
         if self.selected.as_deref() == Some(path.as_path()) {
             self.selected = self
                 .projects
@@ -180,6 +225,82 @@ impl Workspace {
             let p = self.pins.remove(from);
             self.pins.insert(to, p);
         }
+    }
+
+    /// When `path` (a project or pin) was added and last used.
+    pub fn stamp(&self, path: impl AsRef<Path>) -> Stamp {
+        self.stamps.get(&absolute(path.as_ref())).copied().unwrap_or_default()
+    }
+
+    pub fn set_stamp(&mut self, path: impl AsRef<Path>, stamp: Stamp) {
+        self.stamps.insert(absolute(path.as_ref()), stamp);
+    }
+
+    /// Record that a project was entered or a pin opened just now.
+    pub fn mark_used(&mut self, path: impl AsRef<Path>) {
+        let path = absolute(path.as_ref());
+        self.stamps.entry(path).or_default().last_used = now();
+    }
+
+    /// Rearrange the projects by `key` (once; see `SortKey`).
+    pub fn sort_projects(&mut self, key: SortKey) {
+        let mut paths: Vec<PathBuf> = self.projects.iter().map(|p| p.path.clone()).collect();
+        sort_paths(&mut paths, key, &self.stamps);
+        self.projects = paths.into_iter().map(|path| Project { path }).collect();
+    }
+
+    /// Rearrange the pins by `key` (once; see `SortKey`).
+    pub fn sort_pins(&mut self, key: SortKey) {
+        let mut paths: Vec<PathBuf> = self.pins.iter().map(|p| p.path.clone()).collect();
+        sort_paths(&mut paths, key, &self.stamps);
+        self.pins = paths.into_iter().map(|path| Pin { path }).collect();
+    }
+
+    /// Move a project to where another one is (drag and drop). Returns false if either is unknown.
+    pub fn move_project_onto(&mut self, path: impl AsRef<Path>, target: impl AsRef<Path>) -> bool {
+        let (path, target) = (absolute(path.as_ref()), absolute(target.as_ref()));
+        let (Some(from), Some(to)) = (self.projects.iter().position(|p| p.path == path), self.projects.iter().position(|p| p.path == target)) else { return false };
+        self.move_project(from, to);
+        from != to
+    }
+
+    /// Move a pin to where another one is (drag and drop). Returns false if either is unknown.
+    pub fn move_pin_onto(&mut self, path: impl AsRef<Path>, target: impl AsRef<Path>) -> bool {
+        let (path, target) = (absolute(path.as_ref()), absolute(target.as_ref()));
+        let (Some(from), Some(to)) = (self.pins.iter().position(|p| p.path == path), self.pins.iter().position(|p| p.path == target)) else { return false };
+        self.move_pin(from, to);
+        from != to
+    }
+
+    /// Move a project one step up (`-1`) or down (`1`) without wrapping. Returns false at the ends.
+    pub fn shift_project(&mut self, path: impl AsRef<Path>, delta: isize) -> bool {
+        let path = absolute(path.as_ref());
+        let Some(from) = self.projects.iter().position(|p| p.path == path) else { return false };
+        let Some(to) = from.checked_add_signed(delta).filter(|&t| t < self.projects.len()) else { return false };
+        self.move_project(from, to);
+        true
+    }
+
+    /// Move a pin one step up (`-1`) or down (`1`) without wrapping. Returns false at the ends.
+    pub fn shift_pin(&mut self, path: impl AsRef<Path>, delta: isize) -> bool {
+        let path = absolute(path.as_ref());
+        let Some(from) = self.pins.iter().position(|p| p.path == path) else { return false };
+        let Some(to) = from.checked_add_signed(delta).filter(|&t| t < self.pins.len()) else { return false };
+        self.move_pin(from, to);
+        true
+    }
+
+    /// Stamps of the projects and pins that exist, for saving.
+    pub(crate) fn stamps_for_save(&self) -> Vec<(PathBuf, Stamp)> {
+        let mut v: Vec<(PathBuf, Stamp)> = self
+            .projects
+            .iter()
+            .map(|p| &p.path)
+            .chain(self.pins.iter().map(|p| &p.path))
+            .filter_map(|p| self.stamps.get(p).map(|s| (p.clone(), *s)))
+            .collect();
+        v.dedup_by(|a, b| a.0 == b.0);
+        v
     }
 
     pub(crate) fn from_parts(

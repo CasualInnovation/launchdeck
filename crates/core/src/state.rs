@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::workspace::Workspace;
+use crate::workspace::{Stamp, Workspace};
 
 /// Current version of the state file format.
 const VERSION: u32 = 1;
@@ -26,6 +26,16 @@ pub enum ThemeMode {
     Light,
 }
 
+/// When a project or pin was added and last used (`state.toml` has one table per entry).
+#[derive(Serialize, Deserialize)]
+struct StampEntry {
+    path: PathBuf,
+    #[serde(default)]
+    added: u64,
+    #[serde(default)]
+    last_used: u64,
+}
+
 /// On-disk shape of the state file (`state.toml`).
 #[derive(Serialize, Deserialize)]
 struct StateFile {
@@ -43,6 +53,8 @@ struct StateFile {
     editor: Option<String>,
     #[serde(default)]
     projects_root: Option<PathBuf>,
+    #[serde(default)]
+    stamps: Vec<StampEntry>,
 }
 
 /// `$XDG_STATE_HOME/launchdeck/state.toml`, falling back to `~/.local/state/launchdeck/state.toml`.
@@ -83,6 +95,9 @@ pub fn load_from(path: &Path) -> Workspace {
             ws.theme = f.theme;
             ws.editor = f.editor;
             ws.projects_root = f.projects_root;
+            for e in f.stamps {
+                ws.set_stamp(&e.path, Stamp { added: e.added, last_used: e.last_used });
+            }
             ws
         }
         Ok(f) => {
@@ -118,6 +133,7 @@ pub fn save_to(path: &Path, ws: &Workspace) -> std::io::Result<()> {
         theme: ws.theme,
         editor: ws.editor.clone(),
         projects_root: ws.projects_root.clone(),
+        stamps: ws.stamps_for_save().into_iter().map(|(path, s)| StampEntry { path, added: s.added, last_used: s.last_used }).collect(),
     };
     let text = toml::to_string_pretty(&file).map_err(std::io::Error::other)?;
     let dir = path.parent().unwrap_or_else(|| Path::new("."));

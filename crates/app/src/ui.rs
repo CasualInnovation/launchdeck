@@ -11,7 +11,7 @@ use gtk4::{
     gdk, glib, Application, ApplicationWindow, Box as GBox, Button, EventControllerKey, Label, ListBox, ListBoxRow,
     Orientation, Paned, ScrolledWindow, SelectionMode, Stack,
 };
-use launchdeck_core::{Opened, WindowState, Workspace};
+use launchdeck_core::{Opened, SortKey, WindowState, Workspace};
 
 use crate::dialogs::{self, Candidate, CandidateState};
 use crate::project::ProjectView;
@@ -19,6 +19,8 @@ use crate::tree::{self, parent_display, ProjectTree};
 
 const DEFAULT_SIZE: (i32, i32) = (1200, 800);
 const SIDEBAR_WIDTH: i32 = 280;
+/// Prefix of the text a dragged pin row carries, so other text dropped on the list is ignored.
+const PIN_DRAG_PREFIX: &str = "launchdeck-pin:";
 const EMPTY_PAGE: &str = "empty"; // project pages are named by absolute path, so this cannot clash
 
 struct App {
@@ -70,10 +72,12 @@ pub fn build(app: &Application, args: &[String]) {
     let root_slot: Rc<RefCell<Option<Box<dyn Fn(Option<PathBuf>)>>>> = Rc::default();
     let pin_button = section_button("Pin a markdown file (Ctrl+Alt+M), or create a new one (Ctrl+Alt+Shift+M)");
     let add_button = section_button("Add a project (Ctrl+Alt+N)");
+    let sort_pins_button = sort_button("Sort the pinned files");
+    let sort_projects_button = sort_button("Sort the projects");
     let sidebar = GBox::new(Orientation::Vertical, 0);
-    sidebar.append(&section_title("PINNED FILES", &pin_button));
+    sidebar.append(&section_title("PINNED FILES", &[&sort_pins_button, &pin_button]));
     sidebar.append(&scrolled(&pins_list, 120));
-    sidebar.append(&section_title("PROJECTS", &add_button));
+    sidebar.append(&section_title("PROJECTS", &[&sort_projects_button, &add_button]));
     sidebar.append(&tree_scroller(&tree_holder));
     let settings_holder = GBox::new(Orientation::Horizontal, 0);
     crate::settings::set_editor_setting(ws.editor.clone());
@@ -134,7 +138,7 @@ pub fn build(app: &Application, args: &[String]) {
 
     let me = Rc::new_cyclic(|weak: &std::rc::Weak<App>| {
         // the tree reports clicks and keys through these; they reach the App through a weak handle
-        let (w1, w2, w3, w4, w5, w6, w7, w8, w9) = (weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone());
+        let (w1, w2, w3, w4, w5, w6, w7, w8, w9, w10) = (weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone());
         let tree = ProjectTree::new(tree::Callbacks {
             select_project: Box::new(move |p| {
                 if let Some(me) = w1.upgrade() {
@@ -183,6 +187,11 @@ pub fn build(app: &Application, args: &[String]) {
                     me.ask_unload(&p);
                 }
             }),
+            move_project: Box::new(move |dragged, onto| {
+                if let Some(me) = w10.upgrade() {
+                    me.move_project_onto(&dragged, &onto);
+                }
+            }),
         });
         tree_holder.set_child(Some(tree.widget()));
         App {
@@ -204,6 +213,23 @@ pub fn build(app: &Application, args: &[String]) {
         let weak = Rc::downgrade(&me);
         let pin_menu = pin_menu(&pin_button, weak.clone());
         pin_button.connect_clicked(move |_| pin_menu.popup());
+        for (button, projects) in [(&sort_pins_button, false), (&sort_projects_button, true)] {
+            let weak = weak.clone();
+            let items: Vec<(&str, Box<dyn Fn()>)> = [("Alphabetical", SortKey::Alphabetical), ("Last used", SortKey::LastUsed), ("Recently added", SortKey::RecentlyAdded)]
+                .into_iter()
+                .map(|(label, key)| {
+                    let weak = weak.clone();
+                    let run: Box<dyn Fn()> = Box::new(move || {
+                        if let Some(me) = weak.upgrade() {
+                            me.sort_list(projects, key);
+                        }
+                    });
+                    (label, run)
+                })
+                .collect();
+            let menu = flat_menu(button, items);
+            button.connect_clicked(move |_| menu.popup());
+        }
         let weak = Rc::downgrade(&me);
         add_button.connect_clicked(move |_| {
             if let Some(me) = weak.upgrade() {
@@ -262,11 +288,36 @@ impl App {
             for pin in ws.pins() {
                 let missing = !pin.path.is_file();
                 let (weak, path) = (Rc::downgrade(self), pin.path.clone());
-                self.pins_list.append(&item_row(&file_name(&pin.path), &parent_display(&pin.path), missing, "Unpin", move || {
+                let (weak_drop, onto) = (weak.clone(), path.clone());
+                let row = item_row(&file_name(&pin.path), &parent_display(&pin.path), missing, "Unpin", move || {
                     if let Some(me) = weak.upgrade() {
                         me.unpin(&path);
                     }
-                }));
+                });
+                // drag a pinned file onto another one to reorder
+                let dragged_path = pin.path.clone();
+                let drag = gtk4::DragSource::new();
+                drag.set_actions(gdk::DragAction::MOVE);
+                drag.connect_prepare(move |_, _, _| Some(gdk::ContentProvider::for_value(&format!("{PIN_DRAG_PREFIX}{}", dragged_path.display()).to_value())));
+                drag.connect_drag_begin(|source, _| {
+                    if let Some(widget) = source.widget() {
+                        source.set_icon(Some(&gtk4::WidgetPaintable::new(Some(&widget))), 0, 0);
+                    }
+                });
+                row.add_controller(drag);
+                let drop = gtk4::DropTarget::new(String::static_type(), gdk::DragAction::MOVE);
+                drop.connect_drop(move |_, value, _, _| {
+                    let Some(dragged) = value.get::<String>().ok().and_then(|s| s.strip_prefix(PIN_DRAG_PREFIX).map(PathBuf::from)) else { return false };
+                    match weak_drop.upgrade() {
+                        Some(me) => {
+                            me.move_pin_onto(&dragged, &onto);
+                            true
+                        }
+                        None => false,
+                    }
+                });
+                row.add_controller(drop);
+                self.pins_list.append(&row);
             }
             let paths: Vec<PathBuf> = ws.projects().iter().map(|p| p.path.clone()).collect();
             self.tree.set_projects(&paths);
@@ -337,6 +388,10 @@ impl App {
         let me = self.clone();
         self.pins_list.connect_row_activated(move |_, row| {
             let pin = me.ws.borrow().pins().get(row.index() as usize).map(|p| p.path.clone());
+            if let Some(pin) = &pin {
+                me.ws.borrow_mut().mark_used(pin);
+                me.save();
+            }
             match (pin, me.selected_view()) {
                 (Some(pin), Some(view)) => view.open_document(&pin),
                 (Some(pin), None) => eprintln!("launchdeck: add a project first, documents open in a project's tab bar ({})", pin.display()),
@@ -376,6 +431,9 @@ impl App {
         let ctrl_shift = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK;
         if state.contains(ctrl_alt) {
             return self.on_ctrl_alt(key);
+        }
+        if state.contains(gdk::ModifierType::ALT_MASK) && !state.contains(gdk::ModifierType::CONTROL_MASK) && matches!(key, gdk::Key::Up | gdk::Key::Down) {
+            return if self.shift_focused(if key == gdk::Key::Up { -1 } else { 1 }) { glib::Propagation::Stop } else { glib::Propagation::Proceed };
         }
         if state.is_empty() && matches!(key, gdk::Key::Delete | gdk::Key::BackSpace | gdk::Key::w) {
             let pin_path = || Self::focused_row(&self.pins_list).and_then(|i| self.ws.borrow().pins().get(i).map(|p| p.path.clone()));
@@ -703,6 +761,57 @@ impl App {
         }
     }
 
+    fn move_project_onto(self: &Rc<Self>, dragged: &Path, onto: &Path) {
+        if self.ws.borrow_mut().move_project_onto(dragged, onto) {
+            self.save();
+            self.rebuild();
+            self.tree.focus_project(dragged);
+        }
+    }
+
+    fn move_pin_onto(self: &Rc<Self>, dragged: &Path, onto: &Path) {
+        if self.ws.borrow_mut().move_pin_onto(dragged, onto) {
+            self.save();
+            self.rebuild();
+        }
+    }
+
+    /// Rearrange a list once (the sort buttons); it can be adjusted by hand afterwards.
+    fn sort_list(self: &Rc<Self>, projects: bool, key: SortKey) {
+        if projects {
+            self.ws.borrow_mut().sort_projects(key);
+        } else {
+            self.ws.borrow_mut().sort_pins(key);
+        }
+        self.save();
+        self.rebuild();
+    }
+
+    /// Alt+Up / Alt+Down: move the focused project or pinned file one step. Returns false when
+    /// nothing was focused (the key then goes on).
+    fn shift_focused(self: &Rc<Self>, delta: isize) -> bool {
+        if let Some(path) = self.tree.focused_project() {
+            if self.ws.borrow_mut().shift_project(&path, delta) {
+                self.save();
+                self.rebuild();
+                self.tree.focus_project(&path);
+            }
+            return true;
+        }
+        let Some(index) = Self::focused_row(&self.pins_list) else { return false };
+        let Some(path) = self.ws.borrow().pins().get(index).map(|p| p.path.clone()) else { return false };
+        if self.ws.borrow_mut().shift_pin(&path, delta) {
+            self.save();
+            self.rebuild();
+            let moved = (index as isize + delta) as i32;
+            if let Some(row) = self.pins_list.row_at_index(moved) {
+                self.pins_list.select_row(Some(&row));
+                row.grab_focus();
+            }
+        }
+        true
+    }
+
     /// Ask first: unloading by mistake loses the project's place in the list (its terminals keep running).
     fn ask_unload(self: &Rc<Self>, path: &Path) {
         let dialog = gtk4::AlertDialog::builder()
@@ -748,6 +857,7 @@ impl App {
     fn select_project(&self, path: &Path, enter: bool) {
         let started = Instant::now();
         if self.ws.borrow_mut().select(path) {
+            self.ws.borrow_mut().mark_used(path);
             self.show_selected();
             self.save();
             if enter {
@@ -812,11 +922,13 @@ fn scrolled(list: &ListBox, min_height: i32) -> ScrolledWindow {
     sw
 }
 
-fn section_title(text: &str, button: &Button) -> GBox {
+fn section_title(text: &str, buttons: &[&Button]) -> GBox {
     let l = Label::builder().label(text).xalign(0.0).hexpand(true).build();
     let b = GBox::new(Orientation::Horizontal, 0);
     b.append(&l);
-    b.append(button);
+    for button in buttons {
+        b.append(*button);
+    }
     b.add_css_class("sidebar-section");
     b.set_margin_start(12);
     b.set_margin_end(6);
@@ -827,30 +939,48 @@ fn section_title(text: &str, button: &Button) -> GBox {
 
 /// The popover under the pin button: pin an existing file or create a new one.
 fn pin_menu(button: &Button, app: std::rc::Weak<App>) -> gtk4::Popover {
+    let item = |label: &'static str, run: fn(&Rc<App>)| -> (&'static str, Box<dyn Fn()>) {
+        let app = app.clone();
+        let action: Box<dyn Fn()> = Box::new(move || {
+            if let Some(app) = app.upgrade() {
+                run(&app);
+            }
+        });
+        (label, action)
+    };
+    flat_menu(button, vec![item("Pin Existing File\u{2026}  Ctrl+Alt+M", App::ask_pin_file), item("Create New File\u{2026}  Ctrl+Alt+Shift+M", App::ask_new_pin_file)])
+}
+
+/// A popover under `button` with one flat menu item per entry (the same look as the tree's menu).
+fn flat_menu(button: &Button, items: Vec<(&str, Box<dyn Fn()>)>) -> gtk4::Popover {
     let popover = gtk4::Popover::new();
     popover.add_css_class("menu");
     popover.set_has_arrow(false);
     let menu = GBox::new(Orientation::Vertical, 0);
-    type Action = fn(&Rc<App>);
-    for (label, run) in [("Pin Existing File\u{2026}  Ctrl+Alt+M", App::ask_pin_file as Action), ("Create New File\u{2026}  Ctrl+Alt+Shift+M", App::ask_new_pin_file as Action)] {
+    for (label, run) in items {
         let b = Button::with_label(label);
         b.set_has_frame(false);
         b.add_css_class("menu-item");
         if let Some(l) = b.child().and_downcast::<Label>() {
             l.set_xalign(0.0);
         }
-        let (p, app) = (popover.clone(), app.clone());
+        let p = popover.clone();
         b.connect_clicked(move |_| {
             p.popdown();
-            if let Some(app) = app.upgrade() {
-                run(&app);
-            }
+            run();
         });
         menu.append(&b);
     }
     popover.set_child(Some(&menu));
     popover.set_parent(button);
     popover
+}
+
+fn sort_button(tooltip: &str) -> Button {
+    let b = Button::from_icon_name("view-sort-ascending-symbolic");
+    b.set_has_frame(false);
+    b.set_tooltip_text(Some(tooltip));
+    b
 }
 
 fn section_button(tooltip: &str) -> Button {

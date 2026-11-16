@@ -376,3 +376,7 @@ Human installed Sublime Text and chose it in Settings: the file opens in a new S
 ### Human check of T-25 (2026-11-16)
 
 Human: Sublime is offered and works; the tab closes by itself when Sublime is closed; switching the default editor in Settings takes effect without restarting. T-25 is `done`. Terminal editors other than nvim and the other graphical editors are still unverified (T-17).
+
+### T-26 reorder and sort (2026-11-16)
+
+Core: `Workspace` keeps a `Stamp { added, last_used }` per project and pin (set on add, `mark_used` on selecting a project or opening a pin; dropped when removed), `sort_projects` / `sort_pins` (stable; names case-insensitive; missing times last), `move_*_onto` (drag and drop) and `shift_*` (Alt+Up/Down); stamps are saved as `[[stamps]]` in `state.toml` and old files load. App: drag a project row (the drop also works on a file row inside a project) or a pin row onto another, Alt+Up/Down, and a sort button beside each `+` with a three-item menu. Sorting is a one-time action (see `docs/open-decisions.md` item 14). Built, 56 core tests pass; not tried in the running app, so no drop highlight or drag icon check yet.

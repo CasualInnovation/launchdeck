@@ -631,6 +631,117 @@ mod editor_selector {
     }
 }
 
+mod ordering {
+    use launchdeck_core::{load_from, save_to, SortKey, Stamp, Workspace};
+    use std::path::{Path, PathBuf};
+
+    fn names(paths: Vec<&Path>) -> Vec<String> {
+        paths.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect()
+    }
+    fn project_names(ws: &Workspace) -> Vec<String> {
+        names(ws.projects().iter().map(|p| p.path.as_path()).collect())
+    }
+    fn pin_names(ws: &Workspace) -> Vec<String> {
+        names(ws.pins().iter().map(|p| p.path.as_path()).collect())
+    }
+    fn sample() -> Workspace {
+        let mut ws = Workspace::new();
+        for (name, added, used) in [("beta", 30, 0), ("Alpha", 10, 300), ("gamma", 20, 100), ("delta", 20, 100)] {
+            ws.load_project(format!("/p/{name}"));
+            ws.set_stamp(format!("/p/{name}"), Stamp { added, last_used: used });
+        }
+        ws
+    }
+
+    #[test]
+    fn alphabetical_ignores_case() {
+        let mut ws = sample();
+        ws.sort_projects(SortKey::Alphabetical);
+        assert_eq!(project_names(&ws), ["Alpha", "beta", "delta", "gamma"]);
+    }
+
+    #[test]
+    fn last_used_and_recently_added_put_the_newest_first_and_keep_ties_in_order() {
+        let mut ws = sample();
+        ws.sort_projects(SortKey::LastUsed);
+        assert_eq!(project_names(&ws), ["Alpha", "gamma", "delta", "beta"], "gamma before delta: equal times keep their order; never used (0) last");
+        ws.sort_projects(SortKey::RecentlyAdded);
+        assert_eq!(project_names(&ws), ["beta", "gamma", "delta", "Alpha"]);
+    }
+
+    #[test]
+    fn missing_times_sort_last_and_the_sort_does_not_lose_or_duplicate_anything() {
+        let mut ws = Workspace::new();
+        ws.load_project("/p/new");
+        ws.set_stamp("/p/new", Stamp { added: 0, last_used: 0 });
+        ws.load_project("/p/old");
+        ws.set_stamp("/p/old", Stamp { added: 5, last_used: 0 });
+        ws.sort_projects(SortKey::RecentlyAdded);
+        assert_eq!(project_names(&ws), ["old", "new"]);
+        assert_eq!(ws.projects().len(), 2);
+    }
+
+    #[test]
+    fn dragging_onto_a_project_puts_it_there_and_unknown_paths_change_nothing() {
+        let mut ws = sample();
+        assert!(ws.move_project_onto("/p/delta", "/p/beta"));
+        assert_eq!(project_names(&ws), ["delta", "beta", "Alpha", "gamma"]);
+        assert!(ws.move_project_onto("/p/delta", "/p/gamma"));
+        assert_eq!(project_names(&ws), ["beta", "Alpha", "gamma", "delta"]);
+        assert!(!ws.move_project_onto("/p/delta", "/p/delta"));
+        assert!(!ws.move_project_onto("/p/nope", "/p/beta"));
+        assert_eq!(project_names(&ws), ["beta", "Alpha", "gamma", "delta"]);
+    }
+
+    #[test]
+    fn shifting_moves_one_step_and_stops_at_the_ends() {
+        let mut ws = Workspace::new();
+        for p in ["/n/a.md", "/n/b.md", "/n/c.md"] {
+            ws.add_pin(p);
+        }
+        assert!(ws.shift_pin("/n/c.md", -1));
+        assert_eq!(pin_names(&ws), ["a.md", "c.md", "b.md"]);
+        assert!(!ws.shift_pin("/n/a.md", -1));
+        assert!(!ws.shift_pin("/n/b.md", 1));
+        assert!(ws.move_pin_onto("/n/b.md", "/n/a.md"));
+        assert_eq!(pin_names(&ws), ["b.md", "a.md", "c.md"]);
+        let mut ws2 = sample();
+        assert!(ws2.shift_project("/p/beta", 1));
+        assert_eq!(project_names(&ws2), ["Alpha", "beta", "gamma", "delta"]);
+    }
+
+    #[test]
+    fn order_and_times_survive_a_restart_and_old_files_load() {
+        let dir = std::env::temp_dir().join(format!("launchdeck-order-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = dir.join("state.toml");
+        let mut ws = sample();
+        ws.move_project_onto("/p/delta", "/p/beta");
+        ws.add_pin("/n/a.md");
+        ws.set_stamp("/n/a.md", Stamp { added: 7, last_used: 9 });
+        save_to(&file, &ws).unwrap();
+        let back = load_from(&file);
+        assert_eq!(project_names(&back), project_names(&ws));
+        assert_eq!(back.stamp("/p/Alpha"), Stamp { added: 10, last_used: 300 });
+        assert_eq!(back.stamp("/n/a.md"), Stamp { added: 7, last_used: 9 });
+        std::fs::write(&file, "version = 1\nprojects = [\"/old\"]\n").unwrap();
+        let old = load_from(&file);
+        assert_eq!(old.projects().len(), 1);
+        assert_eq!(old.stamp("/old").last_used, 0);
+        std::fs::remove_dir_all(&dir).ok();
+        let _ = PathBuf::new();
+    }
+
+    #[test]
+    fn mark_used_stamps_now_and_makes_it_sort_first() {
+        let mut ws = sample();
+        ws.mark_used("/p/beta");
+        assert!(ws.stamp("/p/beta").last_used > 300);
+        ws.sort_projects(SortKey::LastUsed);
+        assert_eq!(project_names(&ws)[0], "beta");
+    }
+}
+
 mod theme_setting {
     use launchdeck_core::{load_from, save_to, ThemeMode, Workspace};
 

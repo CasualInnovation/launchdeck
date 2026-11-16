@@ -24,6 +24,8 @@ Collected 2026-11-15. The agent does not decide these; they are walked through t
 12. **Two shortcuts for pinning** (T-19): Ctrl+Alt+M pins an existing file in one action, Ctrl+Alt+Shift+M creates a new one, and the pin button's menu offers both. Alternative: one dialog with both choices (an extra action for the common case).
 13. **Trash instead of delete** (T-18): recoverable, but unsupported on tmpfs such as `/tmp`.
 
+14. **Sorting is a one-time action** (T-26): the sort buttons rearrange a list once; the lists never re-sort on their own. Alternative: a sort mode that stays active (last used would then move rows while you work, and dragging would have to switch it off).
+
 ## D. Checks only the human can do (carried into T-14)
 
-14. Key-to-pixel feel (T-13), editors other than nvim and changing the editor in settings (T-17), the second Ctrl+Alt+E from preview to editor needing the keys released (open bug, needs exact steps), trashing a file that is open in an editor tab or pop-out, T-19's save dialog and menu in the running app, the light theme palette by eye.
+15. Key-to-pixel feel (T-13), editors other than nvim and changing the editor in settings (T-17), the second Ctrl+Alt+E from preview to editor needing the keys released (open bug, needs exact steps), trashing a file that is open in an editor tab or pop-out, T-19's save dialog and menu in the running app, the light theme palette by eye.

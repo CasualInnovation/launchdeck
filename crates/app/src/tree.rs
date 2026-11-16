@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use gtk4::prelude::*;
 use gtk4::{
-    gdk, gio, glib, Box as GBox, Button, CustomFilter, CustomSorter, DirectoryList, Entry, EventControllerFocus, EventControllerKey,
+    gdk, gio, glib, Box as GBox, Button, CustomFilter, CustomSorter, DirectoryList, DragSource, DropTarget, Entry, EventControllerFocus, EventControllerKey,
     FilterListModel, FlattenListModel, GestureClick, Image, Label, ListItem, ListView, Orientation, Popover, SignalListItemFactory,
     SingleSelection, SortListModel, TreeExpander, TreeListModel, TreeListRow,
 };
@@ -35,6 +35,8 @@ pub struct Callbacks {
     /// Move a file or folder to the trash (the owner asks first): `(path)`.
     pub delete_entry: Box<dyn Fn(PathBuf)>,
     pub unload_project: Box<dyn Fn(PathBuf)>,
+    /// A project row was dragged onto another project: `(dragged, onto)`.
+    pub move_project: Box<dyn Fn(PathBuf, PathBuf)>,
 }
 
 pub struct ProjectTree {
@@ -53,6 +55,8 @@ pub struct ProjectTree {
     callbacks: Callbacks,
 }
 
+/// Prefix of the text a dragged project row carries, so other text dropped on the tree is ignored.
+const DRAG_PREFIX: &str = "launchdeck-project:";
 const PENDING: &str = "launchdeck::pending";
 const PENDING_DIR: &str = "launchdeck::dir";
 
@@ -197,6 +201,17 @@ impl ProjectTree {
         self.syncing.set(false);
     }
 
+    /// Select a project's row and put keyboard focus on the tree, also when the selection was
+    /// already inside that project (after the projects were reordered).
+    pub fn focus_project(&self, path: &Path) {
+        if let Some(pos) = self.rows().find(|(_, r)| r.depth() == 0 && path_of_row(r).as_deref() == Some(path)).map(|(i, _)| i) {
+            self.syncing.set(true);
+            self.selection.set_selected(pos);
+            self.syncing.set(false);
+            self.list.grab_focus();
+        }
+    }
+
     /// Select a project's row (without reporting it as user input). If the selection is already
     /// inside that project (the row itself or one of its files), it is left where it is, so
     /// opening a file does not move the selection away from it.
@@ -244,6 +259,38 @@ impl ProjectTree {
             row.append(&expander);
             item.set_child(Some(&row));
 
+            // Drag a project row onto another project to reorder. The bind step puts "root:<path>"
+            // (project row) or "in:<path>" (a file or folder inside that project) in the widget name.
+            let drag = DragSource::new();
+            drag.set_actions(gdk::DragAction::MOVE);
+            drag.connect_prepare(|source, _, _| {
+                let name = source.widget()?.widget_name();
+                let path = name.strip_prefix("root:")?;
+                Some(gdk::ContentProvider::for_value(&format!("{DRAG_PREFIX}{path}").to_value()))
+            });
+            drag.connect_drag_begin(|source, _| {
+                if let Some(widget) = source.widget() {
+                    source.set_icon(Some(&gtk4::WidgetPaintable::new(Some(&widget))), 0, 0);
+                }
+            });
+            row.add_controller(drag);
+            let drop = DropTarget::new(String::static_type(), gdk::DragAction::MOVE);
+            let weak_tree = tree.clone();
+            drop.connect_drop(move |target, value, _, _| {
+                let Some(tree) = weak_tree.upgrade() else { return false };
+                let dragged = value.get::<String>().ok().and_then(|s| s.strip_prefix(DRAG_PREFIX).map(PathBuf::from));
+                let name = target.widget().map(|w| w.widget_name().to_string()).unwrap_or_default();
+                let onto = name.strip_prefix("root:").or_else(|| name.strip_prefix("in:")).map(PathBuf::from);
+                match (dragged, onto) {
+                    (Some(dragged), Some(onto)) => {
+                        (tree.callbacks.move_project)(dragged, onto);
+                        true
+                    }
+                    _ => false,
+                }
+            });
+            row.add_controller(drop);
+
             // the name box of a new file / folder: Enter creates, Escape or leaving cancels
             let (weak_item, weak_tree) = (item.downgrade(), tree.clone());
             entry.connect_activate(move |e| {
@@ -281,6 +328,7 @@ impl ProjectTree {
             let Some(tree_row) = item.item().and_downcast::<TreeListRow>() else { return };
             let Some(info) = tree_row.item().and_downcast::<gio::FileInfo>() else { return };
             let Some(row) = item.child().and_downcast::<GBox>() else { return };
+            row.set_widget_name("");
             let expander = row.first_child().and_downcast::<TreeExpander>().expect("expander");
             let content = expander.child().and_downcast::<GBox>().expect("content");
             let icon = content.first_child().and_downcast::<Image>().expect("icon");
@@ -307,6 +355,9 @@ impl ProjectTree {
             let path = file_of(&info).and_then(|f| f.path()).unwrap_or_default();
             let is_dir = info.file_type() == gio::FileType::Directory;
             let is_root = tree_row.depth() == 0;
+            if let Some(root) = root_of_row(&tree_row) {
+                row.set_widget_name(&format!("{}:{}", if is_root { "root" } else { "in" }, root.display()));
+            }
             note.set_visible(is_root);
             for l in [&title, &note] {
                 l.remove_css_class("dim-label");

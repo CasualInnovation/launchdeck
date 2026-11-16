@@ -24,4 +24,4 @@ pub use launch::{
 };
 pub use root::{resolve_projects_root, root_problem};
 pub use state::{load, load_from, save, save_to, state_path, ThemeMode, WindowState};
-pub use workspace::{Opened, Pin, Project, Workspace};
+pub use workspace::{Opened, Pin, Project, SortKey, Stamp, Workspace};
