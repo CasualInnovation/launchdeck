@@ -613,7 +613,7 @@ impl App {
         };
         let root = dialogs::projects_dir();
         let folders = dialogs::list_folders(&root);
-        let notice = launchdeck_core::root_problem(&root).or_else(|| folders.is_empty().then(|| format!("There are no folders in {}.", root.display())));
+        let notice = launchdeck_core::root_problem(&root).or_else(|| folders.is_empty().then(|| format!("There are no folders in {} yet.", root.display())));
         let mut candidates: Vec<Candidate> = folders
             .into_iter()
             .map(|path| Candidate { state: state_of(&path), path })
@@ -626,7 +626,7 @@ impl App {
         }
         drop((ws, parked));
         let me = Rc::downgrade(self);
-        dialogs::choose_project(&self.window, candidates, notice, move |path| {
+        dialogs::choose_project(&self.window, root, candidates, notice, move |path| {
             if let Some(me) = me.upgrade() {
                 me.add_project(&path);
             }

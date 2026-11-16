@@ -12,6 +12,7 @@ Source: `~/Projects/JOURNAL.md`.
 ## Acceptance criteria
 - [x] Settings has a "Projects folder" row (folder chooser plus the current path); empty means `~/Projects`. Saved as `projects_root` in `state.toml` (old files read as the default; test added).
 - [x] The add-project fuzzy list (Ctrl+Alt+N), Browse start folder and the pin chooser use the setting. A missing folder shows a clear message, not an empty list.
+- [x] The Add project dialog has a "New folder…" button that creates a folder with a checked name (taken names turn red and disable Create) in the projects folder and adds it as a project; the empty-folder message points to it (human request 2026-11-16).
 - [x] Changing it applies without a restart; loaded projects and pins are not touched.
 
 ## Status

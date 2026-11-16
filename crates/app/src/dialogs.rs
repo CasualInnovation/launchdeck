@@ -228,10 +228,10 @@ fn picker_row(item: &PickerItem) -> ListBoxRow {
 
 /// The project chooser: folders under `~/Projects` (fuzzy search) and a Browse button for any
 /// other folder.
-pub fn choose_project(parent: &impl IsA<Window>, candidates: Vec<Candidate>, notice: Option<String>, on_pick: impl Fn(PathBuf) + 'static) {
+pub fn choose_project(parent: &impl IsA<Window>, root: PathBuf, candidates: Vec<Candidate>, notice: Option<String>, on_pick: impl Fn(PathBuf) + 'static) {
     let picker = Picker::open(parent, "Add project", "Type to filter folders…", on_pick);
     // a problem with the projects folder is shown as the first (disabled) row, not as an empty list
-    let notice_row = notice.map(|text| PickerItem { label: "Projects folder".to_owned(), note: format!("{text} Change it in Settings, or use Browse\u{2026}"), enabled: false, payload: PathBuf::new() });
+    let notice_row = notice.map(|text| PickerItem { label: "Projects folder".to_owned(), note: format!("{text} Create a project folder with New folder\u{2026}, change the folder in Settings, or use Browse\u{2026}"), enabled: false, payload: PathBuf::new() });
     let items = notice_row
         .into_iter()
         .chain(candidates.into_iter().map(|c| {
@@ -246,6 +246,19 @@ pub fn choose_project(parent: &impl IsA<Window>, candidates: Vec<Candidate>, not
         .collect();
     picker.set_items(items);
     let (weak_win, on_pick) = (Rc::downgrade(&picker), picker.on_pick.clone());
+    {
+        // a new, empty project folder in the projects folder
+        let (weak_win, on_pick, picker_win) = (weak_win.clone(), on_pick.clone(), picker.win.clone());
+        picker.add_button("New folder\u{2026}", move || {
+            let (weak_win, on_pick) = (weak_win.clone(), on_pick.clone());
+            ask_new_folder(&picker_win, &root, move |path| {
+                on_pick(path);
+                if let Some(p) = weak_win.upgrade() {
+                    p.close();
+                }
+            });
+        });
+    }
     let parent = parent.clone().upcast::<Window>();
     picker.add_button("Browse…", move || {
         let (weak_win, on_pick) = (weak_win.clone(), on_pick.clone());
@@ -397,4 +410,96 @@ pub fn choose_new_markdown(parent: &impl IsA<Window>, start_dir: Option<&Path>, 
     win.present();
     entry.grab_focus();
     entry.select_region(0, 5); // the name without ".md"
+}
+
+/// Ask for the name of a new folder inside `root` (a new project). The name is checked as it is
+/// typed: a name that is taken turns the box red and disables Create. The folder is created when
+/// Create is pressed, and `on_create` gets its path.
+fn ask_new_folder(parent: &impl IsA<Window>, root: &Path, on_create: impl Fn(PathBuf) + 'static) {
+    use launchdeck_core::{create_entry, validate_name, CreateError, EntryKind};
+    let root = root.to_path_buf();
+    let win = Window::builder().transient_for(parent).modal(true).title("New project folder").default_width(460).resizable(false).build();
+    let entry = Entry::builder().placeholder_text("Folder name").hexpand(true).build();
+    let message = Label::builder().xalign(0.0).css_classes(["dim-label", "caption"]).build();
+    let cancel = Button::with_label("Cancel");
+    let create = Button::with_label("Create");
+    create.add_css_class("suggested-action");
+    let buttons = GBox::new(Orientation::Horizontal, 8);
+    buttons.set_halign(gtk4::Align::End);
+    buttons.append(&cancel);
+    buttons.append(&create);
+    let content = GBox::new(Orientation::Vertical, 10);
+    content.set_margin_top(14);
+    content.set_margin_bottom(14);
+    content.set_margin_start(14);
+    content.set_margin_end(14);
+    content.append(&Label::builder().label(format!("Create a folder in {}", root.display())).xalign(0.0).wrap(true).build());
+    content.append(&entry);
+    content.append(&message);
+    content.append(&buttons);
+    win.set_child(Some(&content));
+
+    let validate = {
+        let (root, entry, message, create) = (root.clone(), entry.clone(), message.clone(), create.clone());
+        move || match validate_name(&root, &entry.text()) {
+            Ok(target) => {
+                entry.remove_css_class("error");
+                message.set_text(&format!("Creates {}", target.display()));
+                create.set_sensitive(true);
+            }
+            Err(e) => {
+                if e == CreateError::Empty {
+                    entry.remove_css_class("error");
+                } else {
+                    entry.add_css_class("error");
+                }
+                message.set_text(&if e == CreateError::Exists { "That name is taken in this folder.".to_owned() } else { e.to_string() });
+                create.set_sensitive(false);
+            }
+        }
+    };
+    validate();
+    entry.connect_changed({
+        let validate = validate.clone();
+        move |_| validate()
+    });
+    create.connect_clicked({
+        let (win, entry, message) = (win.clone(), entry.clone(), message.clone());
+        move |_| match create_entry(&root, &entry.text(), EntryKind::Folder) {
+            Ok(path) => {
+                on_create(path);
+                win.close();
+            }
+            Err(e) => {
+                entry.add_css_class("error");
+                message.set_text(&e.to_string());
+            }
+        }
+    });
+    entry.connect_activate({
+        let create = create.clone();
+        move |_| {
+            if create.is_sensitive() {
+                create.emit_clicked();
+            }
+        }
+    });
+    cancel.connect_clicked({
+        let win = win.clone();
+        move |_| win.close()
+    });
+    let keys = EventControllerKey::new();
+    keys.connect_key_pressed({
+        let win = win.clone();
+        move |_, key, _, _| {
+            if key == gdk::Key::Escape {
+                win.close();
+                return gtk4::glib::Propagation::Stop;
+            }
+            gtk4::glib::Propagation::Proceed
+        }
+    });
+    win.add_controller(keys);
+    win.present();
+    entry.grab_focus();
 }
