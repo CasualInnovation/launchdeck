@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::agent::Agent;
 use crate::workspace::{Stamp, Workspace};
 
 /// Current version of the state file format.
@@ -36,6 +37,13 @@ struct StampEntry {
     last_used: u64,
 }
 
+/// An agent in the settings (`[[agents]]` in `state.toml`).
+#[derive(Serialize, Deserialize)]
+struct AgentEntry {
+    name: String,
+    command: String,
+}
+
 /// On-disk shape of the state file (`state.toml`).
 #[derive(Serialize, Deserialize)]
 struct StateFile {
@@ -55,6 +63,9 @@ struct StateFile {
     projects_root: Option<PathBuf>,
     #[serde(default)]
     stamps: Vec<StampEntry>,
+    /// Absent: the default agents. Present (even empty): exactly this list.
+    #[serde(default)]
+    agents: Option<Vec<AgentEntry>>,
 }
 
 /// `$XDG_STATE_HOME/launchdeck/state.toml`, falling back to `~/.local/state/launchdeck/state.toml`.
@@ -95,6 +106,7 @@ pub fn load_from(path: &Path) -> Workspace {
             ws.theme = f.theme;
             ws.editor = f.editor;
             ws.projects_root = f.projects_root;
+            ws.agents = f.agents.map(|list| list.into_iter().map(|a| Agent { name: a.name, command: a.command }).collect());
             for e in f.stamps {
                 ws.set_stamp(&e.path, Stamp { added: e.added, last_used: e.last_used });
             }
@@ -133,6 +145,7 @@ pub fn save_to(path: &Path, ws: &Workspace) -> std::io::Result<()> {
         theme: ws.theme,
         editor: ws.editor.clone(),
         projects_root: ws.projects_root.clone(),
+        agents: ws.agents.as_ref().map(|list| list.iter().map(|a| AgentEntry { name: a.name.clone(), command: a.command.clone() }).collect()),
         stamps: ws.stamps_for_save().into_iter().map(|(path, s)| StampEntry { path, added: s.added, last_used: s.last_used }).collect(),
     };
     let text = toml::to_string_pretty(&file).map_err(std::io::Error::other)?;

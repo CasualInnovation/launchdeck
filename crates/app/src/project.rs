@@ -8,10 +8,22 @@ use std::rc::Rc;
 
 use gtk4::prelude::*;
 use gtk4::{gio, glib, Box as GBox, Button, Label, Notebook, Orientation, Widget};
+use launchdeck_core::Agent;
 use launchdeck_core::{Branch, Launch};
 
 use crate::markdown_view::{Callbacks, MarkdownTab};
 use crate::terminal::{shell, TerminalView};
+
+/// What closing a tab by hand asks first.
+#[derive(Clone)]
+enum CloseAsk {
+    /// Nothing: the tab closes at once.
+    No,
+    /// An editor: it is asked to quit itself, or the user is asked when that is not possible.
+    Editor,
+    /// A running agent (the name is shown): closing ends its session.
+    Agent(String),
+}
 
 pub struct ProjectView {
     path: PathBuf,
@@ -23,6 +35,12 @@ pub struct ProjectView {
     /// Whether the first tab is currently running a plain shell (so its exit is final).
     main_is_shell: Cell<bool>,
     extra_tabs: Cell<u32>,
+    /// The "+" at the end of the tab bar (new shell or agent tab).
+    new_tab_button: Button,
+    /// How many tabs each agent has had, to number a second tab of the same agent.
+    agent_tabs: RefCell<HashMap<String, u32>>,
+    /// Agent terminals with the agent's name.
+    agent_terms: RefCell<Vec<(vte4::Terminal, String)>>,
     /// Open markdown documents by file path.
     docs: RefCell<HashMap<PathBuf, Rc<MarkdownTab>>>,
     /// Documents shown in their own window instead of a tab.
@@ -45,6 +63,9 @@ impl ProjectView {
             missing_shown: Cell::new(false),
             main_is_shell: Cell::new(false),
             extra_tabs: Cell::new(0),
+            new_tab_button: Button::from_icon_name("list-add-symbolic"),
+            agent_tabs: RefCell::new(HashMap::new()),
+            agent_terms: RefCell::new(Vec::new()),
             docs: RefCell::new(HashMap::new()),
             popped: RefCell::new(HashMap::new()),
             edits: RefCell::new(HashMap::new()),
@@ -55,6 +76,15 @@ impl ProjectView {
         // the view wider than the window: the page appears shifted and terminals and editors get more
         // columns than are visible.
         view.notebook.set_scrollable(true);
+        view.new_tab_button.set_has_frame(false);
+        view.new_tab_button.set_tooltip_text(Some("New tab: shell or agent (Ctrl+Alt+A)"));
+        view.notebook.set_action_widget(&view.new_tab_button, gtk4::PackType::End);
+        let me = Rc::downgrade(&view);
+        view.new_tab_button.connect_clicked(move |_| {
+            if let Some(me) = me.upgrade() {
+                me.popup_new_tab_menu();
+            }
+        });
         view.watch_head(on_branch_change);
         // forget documents whose tab was closed, so their web view is destroyed
         let me = Rc::downgrade(&view);
@@ -62,6 +92,7 @@ impl ProjectView {
             if let Some(me) = me.upgrade() {
                 me.docs.borrow_mut().retain(|_, tab| nb.page_num(tab.widget()).is_some());
                 me.edits.borrow_mut().retain(|_, (term, _)| nb.page_num(term).is_some());
+                me.agent_terms.borrow_mut().retain(|(term, _)| nb.page_num(term).is_some());
             }
         });
         view
@@ -143,17 +174,58 @@ impl ProjectView {
         *self.main.borrow_mut() = Some(view);
     }
 
+    /// Show the "new tab" menu under the "+": a shell and every agent of the settings.
+    pub fn popup_new_tab_menu(self: &Rc<Self>) {
+        let mut items: Vec<crate::menu::Item> = Vec::new();
+        let me = Rc::downgrade(self);
+        items.push((
+            "Shell".to_owned(),
+            Box::new(move || {
+                if let Some(me) = me.upgrade() {
+                    me.new_shell_tab();
+                }
+            }),
+        ));
+        for agent in crate::settings::agents() {
+            let me = Rc::downgrade(self);
+            items.push((
+                agent.name.clone(),
+                Box::new(move || {
+                    if let Some(me) = me.upgrade() {
+                        me.new_agent_tab(&agent);
+                    }
+                }),
+            ));
+        }
+        crate::menu::popup_once(&self.new_tab_button, items);
+    }
+
+    /// A new tab running `agent` in the project root. A command that is not installed leaves a
+    /// shell with an explanation. Closing the tab asks first: it ends the agent's session.
+    pub fn new_agent_tab(self: &Rc<Self>, agent: &Agent) {
+        let launch = launchdeck_core::agent_launch(&agent.command, &std::env::var("PATH").unwrap_or_default(), &shell());
+        let n = {
+            let mut counts = self.agent_tabs.borrow_mut();
+            let n = counts.entry(agent.name.clone()).or_insert(0);
+            *n += 1;
+            *n
+        };
+        let label = if n == 1 { agent.name.clone() } else { format!("{} {n}", agent.name) };
+        let term = self.new_command_tab(&label, &launch.argv, CloseAsk::Agent(agent.name.clone()));
+        self.agent_terms.borrow_mut().push((term, agent.name.clone()));
+    }
+
     /// A new shell tab in the project root, selected.
     pub fn new_shell_tab(self: &Rc<Self>) {
         let n = self.extra_tabs.get() + 1;
         self.extra_tabs.set(n);
         let label = if n == 1 { "shell".to_owned() } else { format!("shell {n}") };
-        self.new_command_tab(&label, &[shell()], false);
+        self.new_command_tab(&label, &[shell()], CloseAsk::No);
     }
 
     /// A tab running `argv` in the project root; the tab closes when the command exits. With
-    /// `confirm_close`, closing it by hand asks first (an editor may hold unsaved changes).
-    fn new_command_tab(self: &Rc<Self>, label: &str, argv: &[String], confirm_close: bool) -> vte4::Terminal {
+    /// `ask`, closing it by hand asks first (an editor may hold unsaved changes, an agent a session).
+    fn new_command_tab(self: &Rc<Self>, label: &str, argv: &[String], ask: CloseAsk) -> vte4::Terminal {
         self.ensure_started();
         let notebook = self.notebook.clone();
         let view = TerminalView::spawn(&self.path.to_string_lossy(), argv, move |term| {
@@ -164,7 +236,7 @@ impl ProjectView {
         let (me, w) = (Rc::downgrade(self), view.widget().downgrade());
         let request_close = move || {
             if let (Some(me), Some(w)) = (me.upgrade(), w.upgrade()) {
-                me.close_page(w.upcast_ref(), confirm_close);
+                me.close_page(w.upcast_ref(), ask.clone());
             }
         };
         let tab = tab_label(label, Some(request_close));
@@ -192,7 +264,7 @@ impl ProjectView {
             "exec $0 \"$1\""
         };
         let argv = ["sh", "-c", script, &editor.run_command(), &path.to_string_lossy(), &editor.program()].map(String::from);
-        let term = self.new_command_tab(&name, &argv, true);
+        let term = self.new_command_tab(&name, &argv, CloseAsk::Editor);
         self.edits.borrow_mut().insert(path.to_path_buf(), (term, editor.quit_keys()));
     }
 
@@ -212,13 +284,31 @@ impl ProjectView {
     /// Close a tab. An editor tab is asked to quit the way the editor's own users would: the editor
     /// closes the tab itself when it exits, and refuses (showing its own "unsaved changes" message)
     /// when there is something to lose. For editors without a known quit sequence, ask first.
-    fn close_page(self: &Rc<Self>, page: &Widget, is_editor: bool) {
+    fn close_page(self: &Rc<Self>, page: &Widget, ask: CloseAsk) {
         let remove = {
             let (nb, page) = (self.notebook.downgrade(), page.downgrade());
             move || close_page(&nb, &page)
         };
-        if !is_editor {
-            return remove();
+        let agent = match ask {
+            CloseAsk::No => return remove(),
+            CloseAsk::Agent(name) => Some(name),
+            CloseAsk::Editor => None,
+        };
+        if let Some(name) = agent {
+            let Some(window) = self.notebook.root().and_downcast::<gtk4::Window>() else { return remove() };
+            let dialog = gtk4::AlertDialog::builder()
+                .message(format!("Close the {name} tab?"))
+                .detail(format!("{name} is still running in this tab. Closing it ends the process."))
+                .buttons(["Cancel", "Close tab"])
+                .cancel_button(0)
+                .default_button(0)
+                .build();
+            dialog.choose(Some(&window), gio::Cancellable::NONE, move |answer| {
+                if answer == Ok(1) {
+                    remove();
+                }
+            });
+            return;
         }
         let quit_keys = self.edits.borrow().values().find(|(t, _)| t.upcast_ref::<Widget>() == page).and_then(|(_, k)| *k);
         if let (Some(term), Some(keys)) = (page.clone().downcast::<vte4::Terminal>().ok().map(TerminalView::from_widget), quit_keys) {
@@ -416,8 +506,14 @@ impl ProjectView {
     /// Close the current tab unless it is the terminal (first) tab.
     pub fn close_current_tab(self: &Rc<Self>) {
         let Some(page) = self.notebook.current_page().filter(|&p| p > 0).and_then(|p| self.notebook.nth_page(Some(p))) else { return };
-        let is_editor = self.edits.borrow().values().any(|(t, _)| t.upcast_ref::<Widget>() == &page);
-        self.close_page(&page, is_editor);
+        let ask = if self.edits.borrow().values().any(|(t, _)| t.upcast_ref::<Widget>() == &page) {
+            CloseAsk::Editor
+        } else if let Some((_, name)) = self.agent_terms.borrow().iter().find(|(t, _)| t.upcast_ref::<Widget>() == &page) {
+            CloseAsk::Agent(name.clone())
+        } else {
+            CloseAsk::No
+        };
+        self.close_page(&page, ask);
     }
 
     /// Apply the current theme to every terminal and document of this project.

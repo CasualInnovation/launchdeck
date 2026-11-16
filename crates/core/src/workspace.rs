@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::agent::{default_agents, Agent};
 use crate::state::{ThemeMode, WindowState};
 
 /// How a list is sorted when the user asks for it. Sorting rearranges the saved order once; the
@@ -79,6 +80,8 @@ pub struct Workspace {
     pub editor: Option<String>,
     /// Folder offered by "Add project" and used as the start folder of choosers; `None` means `~/Projects`.
     pub projects_root: Option<PathBuf>,
+    /// Agents offered by the new-tab menu; `None` means the defaults (`default_agents`).
+    pub agents: Option<Vec<Agent>>,
     stamps: HashMap<PathBuf, Stamp>,
 }
 
@@ -101,6 +104,11 @@ fn absolute(path: &Path) -> PathBuf {
 impl Workspace {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The agents for the new-tab menu: the saved list, else the defaults.
+    pub fn agent_list(&self) -> Vec<Agent> {
+        self.agents.clone().unwrap_or_else(default_agents)
     }
 
     pub fn pins(&self) -> &[Pin] {

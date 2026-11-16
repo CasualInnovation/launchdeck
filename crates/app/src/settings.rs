@@ -4,11 +4,24 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use gtk4::{gio, Box as GBox, Button, CheckButton, DropDown, Entry, FileDialog, Label, MenuButton, Orientation, Popover, Window};
-use launchdeck_core::{editor_choice, installed_editors, resolve_editor, Editor, EditorChoice, EditorSource, ThemeMode};
+use launchdeck_core::{clean_agents, default_agents, editor_choice, Agent, installed_editors, resolve_editor, Editor, EditorChoice, EditorSource, ThemeMode};
 
 thread_local! {
     /// The editor typed into the settings (`None`: use `$VISUAL` / `$EDITOR`).
     static EDITOR_SETTING: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+thread_local! {
+    /// The agents of the new-tab menu (the saved list, else the defaults).
+    static AGENTS: RefCell<Vec<Agent>> = RefCell::new(default_agents());
+}
+
+pub fn set_agents(list: Vec<Agent>) {
+    AGENTS.with(|a| *a.borrow_mut() = list);
+}
+
+pub fn agents() -> Vec<Agent> {
+    AGENTS.with(|a| a.borrow().clone())
 }
 
 thread_local! {
@@ -42,7 +55,7 @@ pub fn editor() -> Editor {
 /// A button that opens the settings popover. `on_theme` runs when the user picks a theme mode,
 /// `on_editor` when they confirm an editor command (an empty one means the default), `on_root`
 /// when they pick another projects folder or reset it (`None`).
-pub fn button(current: ThemeMode, on_theme: impl Fn(ThemeMode) + 'static, on_editor: impl Fn(Option<String>) + 'static, on_root: impl Fn(Option<PathBuf>) + 'static) -> MenuButton {
+pub fn button(current: ThemeMode, on_theme: impl Fn(ThemeMode) + 'static, on_editor: impl Fn(Option<String>) + 'static, on_root: impl Fn(Option<PathBuf>) + 'static, on_agents: impl Fn(Vec<Agent>) + 'static) -> MenuButton {
     let content = GBox::new(Orientation::Vertical, 4);
     for set in [GBox::set_margin_start, GBox::set_margin_end, GBox::set_margin_top, GBox::set_margin_bottom] {
         set(&content, 10);
@@ -171,6 +184,9 @@ pub fn button(current: ThemeMode, on_theme: impl Fn(ThemeMode) + 'static, on_edi
     root_row.append(&reset);
     content.append(&root_row);
 
+    content.append(&Label::builder().label("AGENTS (new tab menu)").xalign(0.0).margin_top(8).css_classes(["dim-label", "caption"]).build());
+    content.append(&agents_section(on_agents));
+
     let popover = Popover::new();
     popover.set_child(Some(&content));
     let button = MenuButton::new();
@@ -182,4 +198,82 @@ pub fn button(current: ThemeMode, on_theme: impl Fn(ThemeMode) + 'static, on_edi
     button.set_direction(gtk4::ArrowType::Up);
     popover.set_halign(gtk4::Align::Start);
     button
+}
+
+/// The agent list: one row (name, command, remove) per agent, "Add" and "Defaults" below. Every
+/// change is cleaned (half-typed rows are ignored), applied at once and handed to `on_agents`.
+fn agents_section(on_agents: impl Fn(Vec<Agent>) + 'static) -> GBox {
+    let section = GBox::new(Orientation::Vertical, 4);
+    let rows = GBox::new(Orientation::Vertical, 4);
+    let save: std::rc::Rc<dyn Fn()> = {
+        let rows = rows.clone();
+        std::rc::Rc::new(move || {
+            let mut list = Vec::new();
+            let mut child = rows.first_child();
+            while let Some(row) = child {
+                if let Some(name) = row.first_child().and_downcast::<Entry>() {
+                    if let Some(command) = name.next_sibling().and_downcast::<Entry>() {
+                        list.push(Agent { name: name.text().to_string(), command: command.text().to_string() });
+                    }
+                }
+                child = row.next_sibling();
+            }
+            let list = clean_agents(list);
+            set_agents(list.clone());
+            on_agents(list);
+        })
+    };
+    for agent in agents() {
+        add_agent_row(&rows, &agent, save.clone());
+    }
+    section.append(&rows);
+    let buttons = GBox::new(Orientation::Horizontal, 6);
+    let add = Button::with_label("Add agent");
+    let defaults = Button::with_label("Defaults");
+    {
+        let (rows, save) = (rows.clone(), save.clone());
+        add.connect_clicked(move |_| add_agent_row(&rows, &Agent { name: String::new(), command: String::new() }, save.clone()));
+    }
+    {
+        let rows = rows.clone();
+        defaults.connect_clicked(move |_| {
+            while let Some(row) = rows.first_child() {
+                rows.remove(&row);
+            }
+            for agent in default_agents() {
+                add_agent_row(&rows, &agent, save.clone());
+            }
+            save();
+        });
+    }
+    buttons.append(&add);
+    buttons.append(&defaults);
+    section.append(&buttons);
+    section
+}
+
+fn add_agent_row(rows: &GBox, agent: &Agent, save: std::rc::Rc<dyn Fn()>) {
+    let row = GBox::new(Orientation::Horizontal, 4);
+    let name = Entry::builder().placeholder_text("Name").width_chars(11).text(&agent.name).build();
+    let command = Entry::builder().placeholder_text("Command").width_chars(18).hexpand(true).text(&agent.command).build();
+    let remove = Button::from_icon_name("window-close-symbolic");
+    remove.set_has_frame(false);
+    remove.set_tooltip_text(Some("Remove this agent"));
+    for entry in [&name, &command] {
+        let save = save.clone();
+        entry.connect_changed(move |_| save());
+    }
+    {
+        let (rows, row) = (rows.clone(), row.downgrade());
+        remove.connect_clicked(move |_| {
+            if let Some(row) = row.upgrade() {
+                rows.remove(&row);
+                save();
+            }
+        });
+    }
+    row.append(&name);
+    row.append(&command);
+    row.append(&remove);
+    rows.append(&row);
 }

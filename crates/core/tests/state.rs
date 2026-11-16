@@ -785,6 +785,76 @@ mod filetype {
     }
 }
 
+mod agents {
+    use launchdeck_core::{agent_launch, clean_agents, default_agents, load_from, save_to, Agent, Workspace};
+
+    fn fake_bin(name: &str) -> (std::path::PathBuf, String) {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("launchdeck-agent-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join(name);
+        std::fs::write(&f, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = d.display().to_string();
+        (d, path)
+    }
+
+    #[test]
+    fn the_defaults_are_claude_code_and_opencode_until_the_user_changes_them() {
+        let ws = Workspace::new();
+        let names: Vec<String> = ws.agent_list().into_iter().map(|a| a.name).collect();
+        assert_eq!(names, ["Claude Code", "opencode"]);
+        assert_eq!(ws.agent_list(), default_agents());
+    }
+
+    #[test]
+    fn half_typed_rows_are_dropped_and_the_rest_trimmed() {
+        let cleaned = clean_agents(vec![
+            Agent { name: " Aider ".into(), command: " aider --yes ".into() },
+            Agent { name: "".into(), command: "x".into() },
+            Agent { name: "Nothing".into(), command: "  ".into() },
+        ]);
+        assert_eq!(cleaned, [Agent { name: "Aider".into(), command: "aider --yes".into() }]);
+    }
+
+    #[test]
+    fn an_installed_agent_is_run_through_the_shell_so_arguments_work() {
+        let (d, path) = fake_bin("opencode");
+        let launch = agent_launch("opencode --continue", &path, "/bin/bash");
+        assert_eq!(launch.notice, None);
+        assert_eq!(launch.argv, ["sh", "-c", "exec $0", "opencode --continue"]);
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn a_missing_agent_explains_itself_and_leaves_a_shell() {
+        let launch = agent_launch("nosuchagent --x", "/definitely/not/here", "/bin/bash");
+        let notice = launch.notice.expect("notice");
+        assert!(notice.contains("`nosuchagent` was not found"), "{notice}");
+        assert_eq!(launch.argv[0..3], ["sh", "-c", "printf '\\n  %s\\n\\n' \"$1\"; exec \"$0\""]);
+        assert_eq!(launch.argv[3], "/bin/bash");
+        assert_eq!(launch.argv[4], notice);
+    }
+
+    #[test]
+    fn the_list_is_saved_and_old_files_mean_the_defaults() {
+        let dir = std::env::temp_dir().join(format!("launchdeck-agents-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = dir.join("state.toml");
+        let mut ws = Workspace::new();
+        ws.agents = Some(vec![Agent { name: "Aider".into(), command: "aider".into() }]);
+        save_to(&file, &ws).unwrap();
+        assert_eq!(load_from(&file).agent_list(), ws.agent_list());
+        ws.agents = Some(vec![]);
+        save_to(&file, &ws).unwrap();
+        assert!(load_from(&file).agent_list().is_empty(), "an empty list stays empty, it is not the defaults");
+        std::fs::write(&file, "version = 1\n").unwrap();
+        assert_eq!(load_from(&file).agent_list(), default_agents());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}
+
 mod theme_setting {
     use launchdeck_core::{load_from, save_to, ThemeMode, Workspace};
 

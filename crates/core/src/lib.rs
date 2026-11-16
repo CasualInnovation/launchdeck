@@ -4,6 +4,7 @@
 //! The package is named `launchdeck-core` because a crate called `core` clashes with the standard
 //! library's `core`.
 
+mod agent;
 mod create;
 mod editor;
 mod files;
@@ -15,6 +16,7 @@ mod root;
 mod state;
 mod workspace;
 
+pub use agent::{agent_launch, clean_agents, default_agents, Agent, AgentLaunch};
 pub use create::{check_new_markdown, create_entry, create_markdown_file, markdown_target, validate_name, CreateError, EntryKind};
 pub use editor::{editor_choice, installed_editors, resolve_editor, Editor, EditorChoice, EditorSource, KnownEditor, KNOWN_EDITORS};
 pub use filetype::{file_kind, FileKind};

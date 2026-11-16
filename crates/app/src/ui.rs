@@ -70,6 +70,7 @@ pub fn build(app: &Application, args: &[String]) {
     let editor_slot: Rc<RefCell<Option<Box<dyn Fn(Option<String>)>>>> = Rc::default();
     let settings_slot: Rc<RefCell<Option<Box<dyn Fn(launchdeck_core::ThemeMode)>>>> = Rc::default();
     let root_slot: Rc<RefCell<Option<Box<dyn Fn(Option<PathBuf>)>>>> = Rc::default();
+    let agents_slot: Rc<RefCell<Option<Box<dyn Fn(Vec<launchdeck_core::Agent>)>>>> = Rc::default();
     let pin_button = section_button("Pin a markdown file (Ctrl+Alt+M), or create a new one (Ctrl+Alt+Shift+M)");
     let add_button = section_button("Add a project (Ctrl+Alt+N)");
     let sort_pins_button = sort_button("Sort the pinned files");
@@ -82,6 +83,7 @@ pub fn build(app: &Application, args: &[String]) {
     let settings_holder = GBox::new(Orientation::Horizontal, 0);
     crate::settings::set_editor_setting(ws.editor.clone());
     crate::settings::set_projects_root_setting(ws.projects_root.clone());
+    crate::settings::set_agents(ws.agent_list());
     let settings_button = crate::settings::button(
         ws.theme,
         {
@@ -105,6 +107,14 @@ pub fn build(app: &Application, args: &[String]) {
             move |root| {
                 if let Some(f) = slot.borrow().as_ref() {
                     f(root);
+                }
+            }
+        },
+        {
+            let slot = agents_slot.clone();
+            move |list| {
+                if let Some(f) = slot.borrow().as_ref() {
+                    f(list);
                 }
             }
         },
@@ -258,6 +268,13 @@ pub fn build(app: &Application, args: &[String]) {
                     me.ws.borrow_mut().projects_root = root;
                     me.save();
                 }
+            }
+        }));
+        let weak = Rc::downgrade(&me);
+        *agents_slot.borrow_mut() = Some(Box::new(move |list| {
+            if let Some(me) = weak.upgrade() {
+                me.ws.borrow_mut().agents = Some(list);
+                me.save();
             }
         }));
         let weak = Rc::downgrade(&me);
@@ -539,6 +556,12 @@ impl App {
             gdk::Key::Left | gdk::Key::Right => {
                 if let Some(v) = self.selected_view() {
                     v.step_tab(if key == gdk::Key::Left { -1 } else { 1 });
+                }
+            }
+            gdk::Key::a => {
+                // the "new tab" menu: a shell or one of the agents
+                if let Some(v) = self.selected_view() {
+                    v.popup_new_tab_menu();
                 }
             }
             gdk::Key::n => self.ask_add_project(),
@@ -961,25 +984,7 @@ fn pin_menu(button: &Button, app: std::rc::Weak<App>) -> gtk4::Popover {
 
 /// A popover under `button` with one flat menu item per entry (the same look as the tree's menu).
 fn flat_menu(button: &Button, items: Vec<(&str, Box<dyn Fn()>)>) -> gtk4::Popover {
-    let popover = gtk4::Popover::new();
-    popover.add_css_class("menu");
-    popover.set_has_arrow(false);
-    let menu = GBox::new(Orientation::Vertical, 0);
-    for (label, run) in items {
-        let b = Button::with_label(label);
-        b.set_has_frame(false);
-        b.add_css_class("menu-item");
-        if let Some(l) = b.child().and_downcast::<Label>() {
-            l.set_xalign(0.0);
-        }
-        let p = popover.clone();
-        b.connect_clicked(move |_| {
-            p.popdown();
-            run();
-        });
-        menu.append(&b);
-    }
-    popover.set_child(Some(&menu));
+    let popover = crate::menu::build(items.into_iter().map(|(label, run)| (label.to_owned(), run)).collect());
     popover.set_parent(button);
     popover
 }

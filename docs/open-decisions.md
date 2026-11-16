@@ -26,7 +26,8 @@ Collected 2026-11-15. The agent does not decide these; they are walked through t
 
 14. **Sorting is a one-time action** (T-26): the sort buttons rearrange a list once; the lists never re-sort on their own. Alternative: a sort mode that stays active (last used would then move rows while you work, and dragging would have to switch it off).
 15. **File icons need a Nerd Font** (T-21): the icons are Nerd Font glyphs (Omarchy installs one), with the plain icon as fallback. For other users, or a polished release, a bundled icon set (option C in `docs/findings.md`) would remove that dependency.
+16. **The "Claude Code" entry of the new-tab menu starts a new session** (`claude`), not a resume; the project's first tab still continues the last session. Closing an agent tab asks first because it ends the session. Agents are plain terminal tabs with no knowledge of their state (no token or status display), which is the scope question in section A.
 
 ## D. Checks only the human can do (carried into T-14)
 
-16. Key-to-pixel feel (T-13), editors other than nvim and changing the editor in settings (T-17), the second Ctrl+Alt+E from preview to editor needing the keys released (open bug, needs exact steps), trashing a file that is open in an editor tab or pop-out, T-19's save dialog and menu in the running app, the light theme palette by eye.
+17. Key-to-pixel feel (T-13), editors other than nvim and changing the editor in settings (T-17), the second Ctrl+Alt+E from preview to editor needing the keys released (open bug, needs exact steps), trashing a file that is open in an editor tab or pop-out, T-19's save dialog and menu in the running app, the light theme palette by eye.
