@@ -51,6 +51,10 @@ impl ProjectView {
             branch: RefCell::new(launchdeck_core::current_branch(path)),
             monitor: RefCell::new(None),
         });
+        // Without this the tab bar's minimum width is the sum of all tabs (about 300 px each), which makes
+        // the view wider than the window: the page appears shifted and terminals and editors get more
+        // columns than are visible.
+        view.notebook.set_scrollable(true);
         view.watch_head(on_branch_change);
         // forget documents whose tab was closed, so their web view is destroyed
         let me = Rc::downgrade(&view);
@@ -482,7 +486,8 @@ fn close_page<W: IsA<Widget>>(nb: &glib::WeakRef<Notebook>, page: &glib::WeakRef
 /// Tab title with an optional close button.
 fn tab_label(text: &str, on_close: Option<impl Fn() + 'static>) -> GBox {
     let b = GBox::new(Orientation::Horizontal, 6);
-    b.append(&Label::new(Some(text)));
+    // long names are shortened (the full name is the tooltip) so many tabs fit
+    b.append(&Label::builder().label(text).ellipsize(gtk4::pango::EllipsizeMode::End).max_width_chars(22).tooltip_text(text).build());
     if let Some(on_close) = on_close {
         let close = Button::from_icon_name("window-close-symbolic");
         close.set_has_frame(false);
