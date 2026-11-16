@@ -372,3 +372,7 @@ The Editor box in Settings is now a drop-down: "Default: <program> (<$VISUAL|$ED
 ### Sublime Text as the editor (2026-11-16)
 
 Human installed Sublime Text and chose it in Settings: the file opens in a new Sublime window, and launchdeck shows an extra, blank tab. That is by design (`subl --wait` keeps running until the file is closed, so the tab stays), but a blank tab looks like a bug. The tab now prints "Editing <file> in <program>. This tab stays open until you close the file there; closing the tab stops waiting." before running the editor (graphical editors only, via `Editor::is_graphical`; the snippet was run with a stand-in command, also with a space in the path). Verified by the human: the `subl` entry is offered and opens the file for editing; first confirmation for a graphical editor (T-17/T-25). Not yet seen: the new message in the tab, and what happens to the tab when the Sublime window is closed first (expected: the process ends and the tab closes).
+
+### Human check of T-25 (2026-11-16)
+
+Human: Sublime is offered and works; the tab closes by itself when Sublime is closed; switching the default editor in Settings takes effect without restarting. T-25 is `done`. Terminal editors other than nvim and the other graphical editors are still unverified (T-17).

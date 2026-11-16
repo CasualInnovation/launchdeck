@@ -1,5 +1,5 @@
 ---
-status: doing
+status: done
 depends: [T-17]
 ---
 # T-25 - Editor selector instead of a command box
