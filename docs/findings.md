@@ -360,3 +360,7 @@ Human check of the T-19 dialog: red state looks good, an available name creates 
 ### Add project: empty projects folder (2026-11-16)
 
 Human: with an empty folder the Add project dialog only offered to switch (the T-20 message pointed to Settings and Browse); they want to be able to add something there. Read as: create a new project folder in the projects folder. Added a "New folder…" button to the dialog: a name box checked with `validate_name` (taken name: red box, Create disabled), `create_entry` creates the folder, the project is added and entered. Works for any projects folder, also a missing one (the folder is created with it). Not seen in the running app yet. Open question for the human: if "that location" meant the file tree of a newly added, empty project, that tree still only has its project row; New file / New folder are in its right-click menu and on `n` / `Shift+N`.
+
+### Human check of T-20 (2026-11-16)
+
+Human: the New folder… button fixes the empty case in both places they meant, the `+` on projects (Add project) and a newly chosen, empty projects folder. Changing the projects folder in Settings worked. T-20 is `done`.
