@@ -36,14 +36,19 @@ impl Editor {
         effective_program(&self.command, omarchy_state_dir().as_deref())
     }
 
+    /// True for editors that open their own window instead of using the terminal tab.
+    pub fn is_graphical(&self) -> bool {
+        GRAPHICAL_PROGRAMS.contains(&self.program().as_str())
+    }
+
     /// The command to run: known graphical editors get the flag that makes them wait until the
     /// file is closed (otherwise they return at once and the tab would close under the window).
     pub fn run_command(&self) -> String {
         let program = effective_program(&self.command, omarchy_state_dir().as_deref());
-        let flag = match program.as_str() {
-            "code" | "codium" | "code-oss" | "cursor" | "zed" | "subl" | "gedit" | "gnome-text-editor" => "--wait",
-            _ => return self.command.clone(),
-        };
+        if !GRAPHICAL_PROGRAMS.contains(&program.as_str()) {
+            return self.command.clone();
+        }
+        let flag = "--wait";
         if self.command.split_whitespace().any(|w| w == flag || w == "-w") {
             self.command.clone()
         } else {
@@ -66,6 +71,9 @@ impl Editor {
         }
     }
 }
+
+/// Graphical editors: they open a window and need `--wait` to keep the tab until the file is closed.
+const GRAPHICAL_PROGRAMS: &[&str] = &["code", "codium", "code-oss", "cursor", "zed", "subl", "gedit", "gnome-text-editor"];
 
 /// An editor the settings can offer.
 #[derive(Debug, PartialEq, Eq)]

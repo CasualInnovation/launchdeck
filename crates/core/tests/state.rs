@@ -671,6 +671,8 @@ mod editor_choice {
         assert_eq!(code.run_command(), "code --wait");
         assert_eq!(resolve_editor(Some("code --wait"), None, None).run_command(), "code --wait");
         assert_eq!(code.quit_keys(), None);
+        assert!(code.is_graphical() && resolve_editor(Some("/opt/sublime/subl"), None, None).is_graphical());
+        assert!(!resolve_editor(Some("nvim"), None, None).is_graphical() && !resolve_editor(Some("mystery"), None, None).is_graphical());
         let nvim = resolve_editor(Some("/usr/bin/nvim -u NONE"), None, None);
         assert_eq!(nvim.run_command(), "/usr/bin/nvim -u NONE");
         assert_eq!(nvim.quit_keys(), Some("\x1b:q\r"));

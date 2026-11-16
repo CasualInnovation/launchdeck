@@ -180,8 +180,14 @@ impl ProjectView {
         }
         let name = path.file_name().map_or_else(|| "edit".to_owned(), |n| format!("edit {}", n.to_string_lossy()));
         let editor = crate::settings::editor();
-        // $0 is the command, split into words by the shell so arguments in it work
-        let argv = ["sh", "-c", "exec $0 \"$1\"", &editor.run_command(), &path.to_string_lossy()].map(String::from);
+        // $0 is the command, split into words by the shell so arguments in it work. A graphical editor
+        // opens its own window, so the tab says what it is waiting for instead of staying blank.
+        let script = if editor.is_graphical() {
+            "printf '\\n  Editing %s in %s.\\n  This tab stays open until you close the file there; closing the tab stops waiting.\\n\\n' \"$1\" \"$2\"; exec $0 \"$1\""
+        } else {
+            "exec $0 \"$1\""
+        };
+        let argv = ["sh", "-c", script, &editor.run_command(), &path.to_string_lossy(), &editor.program()].map(String::from);
         let term = self.new_command_tab(&name, &argv, true);
         self.edits.borrow_mut().insert(path.to_path_buf(), (term, editor.quit_keys()));
     }
