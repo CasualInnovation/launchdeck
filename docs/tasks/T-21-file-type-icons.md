@@ -1,5 +1,5 @@
 ---
-status: doing
+status: done
 depends: [T-10, T-12]
 ---
 # T-21 - File-type icons in the tree

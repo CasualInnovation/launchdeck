@@ -70,6 +70,7 @@ Candidate features, from the journal and the vision's deferred list. Order and m
 | Basic git panel (status, diff view; not a full client) | Vision, deferred | Whether it stays a non-goal |
 | Plain-text and code viewing with highlighting for non-markdown files | Vision, secondary | Priority |
 | Find in document, copy link, better pop-out management | Vision gaps | Priority |
+| Choose the file icons in Settings (Nerd Font glyphs now; an icon set or per-kind choices later) | Human review of T-21, 2026-11-16 | Whether to bundle an icon set (`docs/open-decisions.md` item 15) |
 | Settings grown up: projects root, editor, agents, sort, theme, shortcuts | T-16, T-20, T-25, T-26 | Layout once more than a popover is needed |
 | Onboarding and first-run (nothing loaded, missing `claude`, missing editor) | Vision: faked in the prototype | none |
 | Session survival after the app closes | ADR 0006 | Gate A answer |

@@ -86,6 +86,20 @@ impl ProjectView {
             }
         });
         view.watch_head(on_branch_change);
+        // Tab names shrink as tabs are added (GTK's notebook never does that by itself): refit when a tab
+        // comes or goes and when the window is resized.
+        view.notebook.connect_page_added(|nb, _, _| fit_tabs_later(nb));
+        view.notebook.connect_realize(|nb| {
+            fit_tabs_later(nb);
+            if let Some(surface) = nb.native().and_then(|n| n.surface()) {
+                let weak = nb.downgrade();
+                surface.connect_layout(move |_, _, _| {
+                    if let Some(nb) = weak.upgrade() {
+                        fit_tabs_later(&nb);
+                    }
+                });
+            }
+        });
         // forget documents whose tab was closed, so their web view is destroyed
         let me = Rc::downgrade(&view);
         view.notebook.connect_page_removed(move |nb, _, _| {
@@ -93,6 +107,7 @@ impl ProjectView {
                 me.docs.borrow_mut().retain(|_, tab| nb.page_num(tab.widget()).is_some());
                 me.edits.borrow_mut().retain(|_, (term, _)| nb.page_num(term).is_some());
                 me.agent_terms.borrow_mut().retain(|(term, _)| nb.page_num(term).is_some());
+                fit_tabs_later(nb);
             }
         });
         view
@@ -582,6 +597,39 @@ fn close_page<W: IsA<Widget>>(nb: &glib::WeakRef<Notebook>, page: &glib::WeakRef
 /// Tab title with an optional close button.
 /// Longest tab name shown in full; longer names end in an ellipsis.
 const MAX_TAB_CHARS: usize = 22;
+/// Shortest a tab name may get when many tabs are open (then the tab bar scrolls instead).
+const MIN_TAB_CHARS: i32 = 5;
+/// Rough pixels per character of a tab name, and per tab for its padding and close button.
+const TAB_CHAR_PX: i32 = 9;
+const TAB_CHROME_PX: i32 = 60;
+/// Room kept free at the end of the tab bar for the "+" button.
+const TAB_BAR_RESERVED_PX: i32 = 48;
+
+/// Refit the tab names once the widget has its new size (soon, not inside the size change).
+fn fit_tabs_later(nb: &Notebook) {
+    let weak = nb.downgrade();
+    glib::idle_add_local_once(move || {
+        if let Some(nb) = weak.upgrade() {
+            fit_tabs(&nb);
+        }
+    });
+}
+
+/// Give every tab name the room an equal share of the tab bar allows: full names while they fit,
+/// shorter ones (ending in an ellipsis) as tabs are added, never fewer than `MIN_TAB_CHARS`.
+fn fit_tabs(nb: &Notebook) {
+    let n = nb.n_pages().max(1) as i32;
+    let per_tab = (nb.width() - TAB_BAR_RESERVED_PX).max(0) / n;
+    let chars = ((per_tab - TAB_CHROME_PX) / TAB_CHAR_PX).clamp(MIN_TAB_CHARS, MAX_TAB_CHARS as i32);
+    for i in 0..nb.n_pages() {
+        let label = nb.nth_page(Some(i)).and_then(|page| nb.tab_label(&page)).and_then(|tab| tab.first_child()).and_downcast::<Label>();
+        if let Some(label) = label {
+            let len = label.label().chars().count() as i32;
+            label.set_width_chars(len.min(chars));
+            label.set_max_width_chars(chars);
+        }
+    }
+}
 
 fn tab_label(text: &str, on_close: Option<impl Fn() + 'static>) -> GBox {
     let b = GBox::new(Orientation::Horizontal, 6);

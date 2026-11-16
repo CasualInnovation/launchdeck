@@ -30,4 +30,4 @@ Collected 2026-11-15. The agent does not decide these; they are walked through t
 
 ## D. Checks only the human can do (carried into T-14)
 
-17. Key-to-pixel feel (T-13), editors other than nvim and changing the editor in settings (T-17), the second Ctrl+Alt+E from preview to editor needing the keys released (open bug, needs exact steps), trashing a file that is open in an editor tab or pop-out, T-19's save dialog and menu in the running app, the light theme palette by eye.
+17. Key-to-pixel feel (T-13), editors other than nvim and changing the editor in settings (T-17), the second Ctrl+Alt+E from preview to editor needing the keys released (open bug, needs exact steps), agent tabs over longer use (opencode works; other agents, long sessions, editing the agent list), trashing a file that is open in an editor tab or pop-out, T-19's save dialog and menu in the running app, the light theme palette by eye.

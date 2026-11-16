@@ -417,3 +417,9 @@ Journal request: opencode as a tab beside Claude Code. Done as a list of agents 
 ### T-22 follow-up: tab names cut to "te..." / "..." (2026-11-16)
 
 Human: with the scrollable tab bar the first tab said "te..." and the others only "..." although there was room. Cause: my fix made the tab label ellipsize with a maximum of 22 characters but no minimum, and an ellipsizing label with no minimum reports almost nothing as its needed width (measured: 13 px, only the "..."), which is what the notebook then gave it. Fix: the label also asks for `width_chars` equal to its name, up to the 22-character limit (measured now: "terminal" 72 px, "edit notes.md" 117 px, a 45-character name 198 px, which is cut at 22 characters). Not yet seen in the running app.
+
+### Human review of T-21, T-22, T-23 (2026-11-16)
+
+- T-21: looks good; `done`. Wish for the next stage: an option to change the icons in Settings (added to the MVP candidates in `docs/roadmap.md`).
+- T-22: names now show in full and the tab bar scrolls, but tabs never shrink when many are open. Cause: a GTK notebook gives each tab its natural width and only scrolls. Added `fit_tabs` (project.rs): each tab name gets an equal share of the tab bar, `chars = (share - 60 px) / 9 px` clamped to 5..22 characters, refitted when a tab is added or removed and when the window is resized (surface layout), so names shorten with an ellipsis before the bar starts to scroll. By that formula a 920 px wide tab bar shows full names up to 3 tabs, about 9 characters at 6 tabs and 5 characters from about 8 tabs, then scrolls. The constants (9 px per character, 60 px per tab) are estimates. Not seen in the running app; resizing the sidebar divider does not trigger a refit until the next tab change or window resize.
+- T-23: opencode works as a tab; `done`, with more testing wanted later (see `docs/open-decisions.md` D).
