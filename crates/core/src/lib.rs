@@ -15,7 +15,7 @@ mod state;
 mod workspace;
 
 pub use create::{check_new_markdown, create_entry, create_markdown_file, markdown_target, validate_name, CreateError, EntryKind};
-pub use editor::{resolve_editor, Editor, EditorSource};
+pub use editor::{editor_choice, installed_editors, resolve_editor, Editor, EditorChoice, EditorSource, KnownEditor, KNOWN_EDITORS};
 pub use files::{list_project_files, ProjectIgnore};
 pub use fuzzy::{fuzzy_rank, fuzzy_score};
 pub use git::{current_branch, git_dir, Branch};

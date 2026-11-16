@@ -364,3 +364,7 @@ Human: with an empty folder the Add project dialog only offered to switch (the T
 ### Human check of T-20 (2026-11-16)
 
 Human: the New folder… button fixes the empty case in both places they meant, the `+` on projects (Add project) and a newly chosen, empty projects folder. Changing the projects folder in Settings worked. T-20 is `done`.
+
+### T-25 editor selector (2026-11-16)
+
+The Editor box in Settings is now a drop-down: "Default: <program> (<$VISUAL|$EDITOR>)", every editor from `KNOWN_EDITORS` found on `PATH` (`installed_editors`), and "Custom command…" (shows the old box). `editor_choice` maps the saved `editor` value (format unchanged, old files work) to an entry. Terminal editors listed: nvim, vim, vi, hx, helix, nano, micro, kak, emacs -nw; graphical: code, codium, cursor, zed, subl, gnome-text-editor, gedit. Here only nvim and vi exist, so nothing else was run. Not seen in the running app; the T-17 checks for the other editors remain open for the human.

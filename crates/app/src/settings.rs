@@ -3,8 +3,8 @@ use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
-use gtk4::{gio, Box as GBox, Button, CheckButton, Entry, FileDialog, Label, MenuButton, Orientation, Popover, Window};
-use launchdeck_core::{resolve_editor, Editor, ThemeMode};
+use gtk4::{gio, Box as GBox, Button, CheckButton, DropDown, Entry, FileDialog, Label, MenuButton, Orientation, Popover, Window};
+use launchdeck_core::{editor_choice, installed_editors, resolve_editor, Editor, EditorChoice, EditorSource, ThemeMode};
 
 thread_local! {
     /// The editor typed into the settings (`None`: use `$VISUAL` / `$EDITOR`).
@@ -69,10 +69,48 @@ pub fn button(current: ThemeMode, on_theme: impl Fn(ThemeMode) + 'static, on_edi
     }
 
     content.append(&Label::builder().label("EDITOR").xalign(0.0).margin_top(8).css_classes(["dim-label", "caption"]).build());
-    let entry = Entry::builder().placeholder_text("Command, or empty for $VISUAL / $EDITOR").width_chars(34).build();
-    entry.set_text(EDITOR_SETTING.with(|e| e.borrow().clone()).as_deref().unwrap_or(""));
+    // Entries: the default ($VISUAL / $EDITOR), every known editor found on PATH, a custom command.
+    let installed = installed_editors(&std::env::var("PATH").unwrap_or_default());
+    let default = resolve_editor(None, std::env::var("VISUAL").ok().as_deref(), std::env::var("EDITOR").ok().as_deref());
+    let default_from = match default.source {
+        EditorSource::Visual => "$VISUAL",
+        EditorSource::Editor => "$EDITOR",
+        _ => "nothing set",
+    };
+    let mut names = vec![format!("Default: {} ({default_from})", default.program())];
+    names.extend(installed.iter().map(|e| e.label.to_owned()));
+    names.push("Custom command\u{2026}".to_owned());
+    let custom_index = (names.len() - 1) as u32;
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let dropdown = DropDown::from_strings(&names);
+    let entry = Entry::builder().placeholder_text("Command, e.g. nvim -u NONE").width_chars(34).build();
     let in_use = Label::builder().xalign(0.0).css_classes(["dim-label", "caption"]).wrap(true).max_width_chars(40).build();
+    let current = EDITOR_SETTING.with(|e| e.borrow().clone());
+    match editor_choice(current.as_deref(), &installed) {
+        EditorChoice::Default => dropdown.set_selected(0),
+        EditorChoice::Installed(i) => dropdown.set_selected(i as u32 + 1),
+        EditorChoice::Custom(command) => {
+            dropdown.set_selected(custom_index);
+            entry.set_text(&command);
+        }
+    }
+    entry.set_visible(dropdown.selected() == custom_index);
     in_use.set_text(&editor().describe());
+    let on_editor = std::rc::Rc::new(on_editor);
+    {
+        let (entry, in_use, on_editor) = (entry.clone(), in_use.clone(), on_editor.clone());
+        dropdown.connect_selected_notify(move |d| {
+            let index = d.selected();
+            entry.set_visible(index == custom_index);
+            if index == custom_index {
+                entry.grab_focus();
+                return;
+            }
+            let command = (index > 0).then(|| installed[index as usize - 1].command.to_owned());
+            on_editor(command);
+            in_use.set_text(&editor().describe());
+        });
+    }
     {
         let in_use = in_use.clone();
         entry.connect_activate(move |e| {
@@ -81,6 +119,7 @@ pub fn button(current: ThemeMode, on_theme: impl Fn(ThemeMode) + 'static, on_edi
             in_use.set_text(&editor().describe());
         });
     }
+    content.append(&dropdown);
     content.append(&entry);
     content.append(&in_use);
 

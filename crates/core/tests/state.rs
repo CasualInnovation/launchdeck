@@ -576,6 +576,61 @@ mod projects_root {
     }
 }
 
+mod editor_selector {
+    use launchdeck_core::{editor_choice, installed_editors, EditorChoice, KNOWN_EDITORS};
+
+    fn fake_path(names: &[&str]) -> (std::path::PathBuf, String) {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("launchdeck-editors-{}-{}", std::process::id(), names.join("-")));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        for n in names {
+            let f = d.join(n);
+            std::fs::write(&f, "#!/bin/sh\n").unwrap();
+            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let path = d.display().to_string();
+        (d, path)
+    }
+
+    #[test]
+    fn only_editors_on_the_path_are_listed_in_list_order() {
+        let (d, path) = fake_path(&["nano", "nvim", "emacs", "unknown-editor"]);
+        let found: Vec<&str> = installed_editors(&path).iter().map(|e| e.command).collect();
+        assert_eq!(found, ["nvim", "nano", "emacs -nw"], "emacs is found by its program name");
+        assert!(installed_editors("/definitely/not/here").is_empty());
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn a_file_without_the_execute_bit_is_not_an_editor() {
+        let (d, path) = fake_path(&[]);
+        std::fs::write(d.join("vim"), "x").unwrap();
+        assert!(installed_editors(&path).is_empty());
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn the_setting_maps_to_default_an_installed_editor_or_custom() {
+        let (d, path) = fake_path(&["nvim", "nano"]);
+        let installed = installed_editors(&path);
+        assert_eq!(editor_choice(None, &installed), EditorChoice::Default);
+        assert_eq!(editor_choice(Some("  "), &installed), EditorChoice::Default);
+        assert_eq!(editor_choice(Some("nano"), &installed), EditorChoice::Installed(1));
+        assert_eq!(editor_choice(Some("nvim -u NONE"), &installed), EditorChoice::Custom("nvim -u NONE".into()));
+        assert_eq!(editor_choice(Some("hx"), &installed), EditorChoice::Custom("hx".into()), "saved but no longer installed: kept, not replaced");
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn every_listed_command_is_unique() {
+        let mut commands: Vec<&str> = KNOWN_EDITORS.iter().map(|e| e.command).collect();
+        commands.sort();
+        commands.dedup();
+        assert_eq!(commands.len(), KNOWN_EDITORS.len());
+    }
+}
+
 mod theme_setting {
     use launchdeck_core::{load_from, save_to, ThemeMode, Workspace};
 
