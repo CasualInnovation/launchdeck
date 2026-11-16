@@ -388,3 +388,18 @@ Human: moving and sorting pinned files work; after dragging a project, the windo
 ### Human check of T-26 (2026-11-16)
 
 Human, after deferring the reorder until the drop completed: drag and drop and sorting work for projects and pins, and Alt+Up/Down works. The freeze is fixed (cause confirmed: rebuilding the list inside the drop handler). T-26 is `done`. Not mentioned: whether "Last used" and "Recently added" gave the order expected, and a restart keeping the order.
+
+### T-21 file-type icons (2026-11-16)
+
+Options compared (checked on this machine, icon theme Yaru-purple, JetBrainsMono Nerd Font installed by Omarchy):
+
+| Option | Coverage | Dark / light | Cost |
+|---|---|---|---|
+| A. Installed icon theme (mime icons) | Yaru has coloured PNGs for C, C++, Lua, Python, JavaScript, JSON, shell, Makefile, HTML; none for Rust, Markdown, TOML or YAML | Raster, not recoloured; looks different per theme and machine | No new dependency, but gaps exactly where this project lives |
+| B. Nerd Font glyphs | Every kind needed; all 21 code points checked in the installed font | A glyph is text, so the theme's colours apply and both themes work | No assets and no crates; needs the font, otherwise the plain icon stays |
+| C. Bundled open-licence set (e.g. Material Icon Theme, MIT) | Best, and no font needed | Needs per-theme colours | Dozens of vendored SVGs and licence notices |
+| D. Hand-drawn SVGs | Whatever is drawn | Own work | Most effort for a prototype |
+
+Chosen: B (least new dependencies that still tells languages apart), with the generic symbolic icon as fallback when no Nerd Font family is found. C is worth revisiting before packaging for other people (`docs/open-decisions.md` item 15).
+
+Built: `launchdeck_core::file_kind` (pure, 58 tests in the state test file, 2 new) maps a name to one of 19 kinds; `crates/app/src/icons.rs` draws the glyph with the Nerd Font family, coloured by group from the palette (docs/text blue, code green, config yellow, web magenta, images cyan, other dim), in the tree, the pinned files and the quick-open list. Folders keep their icon. The tree row alignment is unchanged (glyph and name are both centred). Not seen yet: the actual look in dark and light, which needs the human's eyes.

@@ -250,7 +250,9 @@ impl ProjectTree {
             let entry = Entry::builder().hexpand(true).visible(false).valign(gtk4::Align::Center).build();
             content.set_valign(gtk4::Align::Center);
             text.set_valign(gtk4::Align::Center);
+            let glyph = crate::icons::glyph_label();
             content.append(&icon);
+            content.append(&glyph);
             content.append(&text);
             content.append(&entry);
             expander.set_child(Some(&content));
@@ -332,7 +334,8 @@ impl ProjectTree {
             let expander = row.first_child().and_downcast::<TreeExpander>().expect("expander");
             let content = expander.child().and_downcast::<GBox>().expect("content");
             let icon = content.first_child().and_downcast::<Image>().expect("icon");
-            let text = icon.next_sibling().and_downcast::<GBox>().expect("text");
+            let glyph = icon.next_sibling().and_downcast::<Label>().expect("glyph");
+            let text = glyph.next_sibling().and_downcast::<GBox>().expect("text");
             let title = text.first_child().and_downcast::<Label>().expect("title");
             let note = text.last_child().and_downcast::<Label>().expect("note");
             let entry = content.last_child().and_downcast::<Entry>().expect("entry");
@@ -342,6 +345,7 @@ impl ProjectTree {
             text.set_visible(pending.is_none());
             entry.set_visible(pending.is_some());
             if let Some(kind) = pending {
+                glyph.set_visible(false);
                 icon.set_visible(true);
                 icon.set_icon_name(Some(if kind == "folder" { "folder-symbolic" } else { "text-x-generic-symbolic" }));
                 entry.set_text("");
@@ -370,13 +374,16 @@ impl ProjectTree {
                 }
                 note.set_text(&parent_display(&path));
                 icon.set_visible(false);
+                glyph.set_visible(false);
             } else {
                 title.set_text(&info.display_name());
-                icon.set_visible(true);
                 icon.set_icon_name(Some(if is_dir { "folder-symbolic" } else { "text-x-generic-symbolic" }));
-            }
-            if !is_root && !is_dir && is_markdown(&path) {
-                icon.set_icon_name(Some("text-x-generic-symbolic"));
+                // files get a glyph for their kind; folders (and files when no Nerd Font is installed) the plain icon
+                let glyph_shown = !is_dir && crate::icons::apply(&glyph, &info.display_name());
+                if !glyph_shown {
+                    glyph.set_visible(false);
+                }
+                icon.set_visible(!glyph_shown);
             }
         });
         self.list.set_factory(Some(&factory));

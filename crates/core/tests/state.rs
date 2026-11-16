@@ -742,6 +742,49 @@ mod ordering {
     }
 }
 
+mod filetype {
+    use launchdeck_core::{file_kind, FileKind};
+
+    #[test]
+    fn the_requested_languages_and_formats_have_their_own_kind() {
+        for (name, kind) in [
+            ("README.md", FileKind::Markdown),
+            ("main.c", FileKind::C),
+            ("util.h", FileKind::C),
+            ("main.cpp", FileKind::Cpp),
+            ("util.hpp", FileKind::Cpp),
+            ("lib.rs", FileKind::Rust),
+            ("init.lua", FileKind::Lua),
+            ("tool.py", FileKind::Python),
+            ("app.js", FileKind::JavaScript),
+            ("app.tsx", FileKind::TypeScript),
+            ("run.sh", FileKind::Shell),
+            ("package.json", FileKind::Json),
+            ("Cargo.toml", FileKind::Toml),
+            ("ci.yml", FileKind::Yaml),
+            ("index.html", FileKind::Html),
+            ("style.css", FileKind::Css),
+            ("Makefile", FileKind::Make),
+            (".gitignore", FileKind::Git),
+            ("logo.png", FileKind::Image),
+            ("notes.txt", FileKind::Text),
+            ("data.bin", FileKind::Generic),
+            ("noextension", FileKind::Generic),
+        ] {
+            assert_eq!(file_kind(name), kind, "{name}");
+        }
+    }
+
+    #[test]
+    fn case_and_directories_in_the_path_do_not_matter() {
+        assert_eq!(file_kind("SRC/Main.RS"), FileKind::Rust);
+        assert_eq!(file_kind("docs/notes.MD"), FileKind::Markdown);
+        assert_eq!(file_kind("a.b/c"), FileKind::Generic, "the dot is in a directory name");
+        assert_eq!(file_kind(""), FileKind::Generic);
+        assert_eq!(file_kind("archive.tar.gz"), FileKind::Generic);
+    }
+}
+
 mod theme_setting {
     use launchdeck_core::{load_from, save_to, ThemeMode, Workspace};
 

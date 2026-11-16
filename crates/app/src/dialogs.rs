@@ -50,6 +50,8 @@ pub struct PickerItem {
     /// Rows that are not enabled are shown dimmed and cannot be picked.
     pub enabled: bool,
     pub payload: PathBuf,
+    /// Show a file-type icon (from the label's file name) in front of the row.
+    pub file_icon: bool,
 }
 
 /// A modal list with a search box: typing filters with `fuzzy_rank`, Up/Down move the selection,
@@ -214,9 +216,15 @@ impl Picker {
 }
 
 fn picker_row(item: &PickerItem) -> ListBoxRow {
-    let b = GBox::new(Orientation::Vertical, 0);
-    b.append(&Label::builder().label(&item.label).xalign(0.0).ellipsize(gtk4::pango::EllipsizeMode::Middle).build());
-    b.append(&Label::builder().label(&item.note).xalign(0.0).css_classes(["dim-label", "caption"]).ellipsize(gtk4::pango::EllipsizeMode::Start).build());
+    let text = GBox::new(Orientation::Vertical, 0);
+    text.set_hexpand(true);
+    text.append(&Label::builder().label(&item.label).xalign(0.0).ellipsize(gtk4::pango::EllipsizeMode::Middle).build());
+    text.append(&Label::builder().label(&item.note).xalign(0.0).css_classes(["dim-label", "caption"]).ellipsize(gtk4::pango::EllipsizeMode::Start).build());
+    let b = GBox::new(Orientation::Horizontal, 8);
+    if item.file_icon {
+        b.append(&crate::icons::file_icon(&item.label));
+    }
+    b.append(&text);
     b.set_margin_start(12);
     b.set_margin_end(12);
     b.set_margin_top(4);
@@ -231,7 +239,7 @@ fn picker_row(item: &PickerItem) -> ListBoxRow {
 pub fn choose_project(parent: &impl IsA<Window>, root: PathBuf, candidates: Vec<Candidate>, notice: Option<String>, on_pick: impl Fn(PathBuf) + 'static) {
     let picker = Picker::open(parent, "Add project", "Type to filter folders…", on_pick);
     // a problem with the projects folder is shown as the first (disabled) row, not as an empty list
-    let notice_row = notice.map(|text| PickerItem { label: "Projects folder".to_owned(), note: format!("{text} Create a project folder with New folder\u{2026}, change the folder in Settings, or use Browse\u{2026}"), enabled: false, payload: PathBuf::new() });
+    let notice_row = notice.map(|text| PickerItem { label: "Projects folder".to_owned(), note: format!("{text} Create a project folder with New folder\u{2026}, change the folder in Settings, or use Browse\u{2026}"), enabled: false, payload: PathBuf::new(), file_icon: false });
     let items = notice_row
         .into_iter()
         .chain(candidates.into_iter().map(|c| {
@@ -241,7 +249,7 @@ pub fn choose_project(parent: &impl IsA<Window>, root: PathBuf, candidates: Vec<
                 CandidateState::Active => (format!("already open  ·  {}", c.path.display()), false),
                 CandidateState::Unloaded => (format!("unloaded, terminals still running  ·  {}", c.path.display()), true),
             };
-            PickerItem { label: name, note, enabled, payload: c.path }
+            PickerItem { label: name, note, enabled, payload: c.path, file_icon: false }
         }))
         .collect();
     picker.set_items(items);

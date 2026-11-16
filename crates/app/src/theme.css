@@ -58,3 +58,12 @@ scrollbar slider { background: {muted}; border-radius: 4px; min-width: 6px; min-
 scrollbar slider:hover { background: {fg_dim}; }
 separator { background: {bg_light}; }
 tooltip { background: {bg_light}; color: {fg}; border: 1px solid {muted}; }
+
+/* file-type glyphs (icons.rs): colours by kind of file */
+.file-glyph { font-size: 15px; }
+.glyph-doc { color: {blue}; }
+.glyph-code { color: {green}; }
+.glyph-config { color: {yellow}; }
+.glyph-web { color: {magenta}; }
+.glyph-image { color: {cyan}; }
+.glyph-other { color: {fg_dim}; }

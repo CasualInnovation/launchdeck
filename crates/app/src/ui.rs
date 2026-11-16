@@ -654,6 +654,7 @@ impl App {
                         note: if note.is_empty() { ".".into() } else { note },
                         enabled: true,
                         payload: root.join(&rel),
+                        file_icon: true,
                     }
                 })
                 .collect::<Vec<_>>();
@@ -1000,6 +1001,7 @@ fn section_button(tooltip: &str) -> Button {
 /// A sidebar row: title, a dimmer second line, and a button on the right that removes it. A
 /// path that no longer exists is dimmed and says so.
 fn item_row(title: &str, subtitle: &str, missing: bool, remove_tip: &str, on_remove: impl Fn() + 'static) -> ListBoxRow {
+    let icon_name = title.to_owned();
     let text = GBox::new(Orientation::Vertical, 0);
     let title = if missing { format!("{title}  (not found)") } else { title.to_owned() };
     let t = Label::builder().label(title).xalign(0.0).hexpand(true).ellipsize(gtk4::pango::EllipsizeMode::End).build();
@@ -1016,7 +1018,8 @@ fn item_row(title: &str, subtitle: &str, missing: bool, remove_tip: &str, on_rem
     remove.set_tooltip_text(Some(remove_tip));
     remove.set_focusable(false);
     remove.connect_clicked(move |_| on_remove());
-    let b = GBox::new(Orientation::Horizontal, 4);
+    let b = GBox::new(Orientation::Horizontal, 6);
+    b.append(&crate::icons::file_icon(&icon_name));
     b.append(&text);
     b.append(&remove);
     b.set_margin_start(12);

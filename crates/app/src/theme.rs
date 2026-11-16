@@ -166,6 +166,11 @@ pub fn stylesheet(p: &Palette) -> String {
         ("{selection}", &p.selection),
         ("{muted}", &p.muted),
         ("{red}", &p.red),
+        ("{green}", &p.green),
+        ("{yellow}", &p.yellow),
+        ("{blue}", &p.blue),
+        ("{magenta}", &p.magenta),
+        ("{cyan}", &p.cyan),
     ]
     .iter()
     .fold(TEMPLATE.to_owned(), |css, (key, value)| css.replace(key, value))
