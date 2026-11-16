@@ -580,10 +580,15 @@ fn close_page<W: IsA<Widget>>(nb: &glib::WeakRef<Notebook>, page: &glib::WeakRef
 }
 
 /// Tab title with an optional close button.
+/// Longest tab name shown in full; longer names end in an ellipsis.
+const MAX_TAB_CHARS: usize = 22;
+
 fn tab_label(text: &str, on_close: Option<impl Fn() + 'static>) -> GBox {
     let b = GBox::new(Orientation::Horizontal, 6);
-    // long names are shortened (the full name is the tooltip) so many tabs fit
-    b.append(&Label::builder().label(text).ellipsize(gtk4::pango::EllipsizeMode::End).max_width_chars(22).tooltip_text(text).build());
+    // Long names are shortened (the full name is the tooltip) so many tabs fit. The label must ask for
+    // its full width up to the limit: an ellipsizing label that asks for nothing gets only "...".
+    let chars = text.chars().count().min(MAX_TAB_CHARS) as i32;
+    b.append(&Label::builder().label(text).ellipsize(gtk4::pango::EllipsizeMode::End).width_chars(chars).max_width_chars(MAX_TAB_CHARS as i32).tooltip_text(text).build());
     if let Some(on_close) = on_close {
         let close = Button::from_icon_name("window-close-symbolic");
         close.set_has_frame(false);

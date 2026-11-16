@@ -413,3 +413,7 @@ Fix: `set_scrollable(true)` on the notebook, and tab names ellipsized at 22 char
 ### T-23 agent tabs (2026-11-16)
 
 Journal request: opencode as a tab beside Claude Code. Done as a list of agents (name + command) instead of one hard-coded tool: defaults Claude Code and opencode, editable in Settings, saved as `[[agents]]`. The `+` on the tab bar and Ctrl+Alt+A show the menu (Shell first). `launchdeck_core::agent_launch` runs the command through `sh -c 'exec $0'` so arguments work; if the program is not on `PATH` the tab prints an explanation and stays a shell. Checked outside the window with a fake `opencode` script (started in the project folder, arguments passed) and with a missing program. Closing an agent tab asks first. Not seen in the running app yet.
+
+### T-22 follow-up: tab names cut to "te..." / "..." (2026-11-16)
+
+Human: with the scrollable tab bar the first tab said "te..." and the others only "..." although there was room. Cause: my fix made the tab label ellipsize with a maximum of 22 characters but no minimum, and an ellipsizing label with no minimum reports almost nothing as its needed width (measured: 13 px, only the "..."), which is what the notebook then gave it. Fix: the label also asks for `width_chars` equal to its name, up to the 22-character limit (measured now: "terminal" 72 px, "edit notes.md" 117 px, a 45-character name 198 px, which is cut at 22 characters). Not yet seen in the running app.
