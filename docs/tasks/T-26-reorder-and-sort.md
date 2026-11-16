@@ -1,5 +1,5 @@
 ---
-status: doing
+status: done
 depends: [T-09, T-16]
 ---
 # T-26 - Reorder and sort projects and pins

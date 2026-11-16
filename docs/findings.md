@@ -384,3 +384,7 @@ Core: `Workspace` keeps a `Stamp { added, last_used }` per project and pin (set 
 ### T-26 first human try: reordering a project froze the window (2026-11-16)
 
 Human: moving and sorting pinned files work; after dragging a project, the window stops responding (no typing in the terminal, no clicking projects or pins). Not reproduced here (no safe way to run a drag on the human's desktop). Likely cause: the drop handler rebuilt the project list while the drop was still in progress, destroying the row that was being dragged, which leaves the drag unfinished and the window ignoring input. Change: both drop handlers now run the move in an idle callback after the drop completes (`glib::idle_add_local_once`). Unconfirmed; if it still freezes, the next step is the stderr output of `cargo run --release -p app` from a terminal (a panic message or GTK warning), and Alt+Up/Down reordering still works as a fallback.
+
+### Human check of T-26 (2026-11-16)
+
+Human, after deferring the reorder until the drop completed: drag and drop and sorting work for projects and pins, and Alt+Up/Down works. The freeze is fixed (cause confirmed: rebuilding the list inside the drop handler). T-26 is `done`. Not mentioned: whether "Last used" and "Recently added" gave the order expected, and a restart keeping the order.
