@@ -1,6 +1,6 @@
 # Roadmap: launchdeck
 
-Status: **draft, not approved** (2026-11-15). Sources: `~/Projects/JOURNAL.md` findings of 2026-11-12 to 2026-11-14 (quoted in `docs/findings.md`), `docs/vision.md`, `docs/architecture.md`, the ADRs.
+Status: **draft, not approved** (2026-11-15; decisions 1-7 and 9 answered 2026-11-22, see `docs/open-decisions.md`; T-14 keep/rewrite/drop still open). Sources: `~/Projects/JOURNAL.md` findings of 2026-11-12 to 2026-11-14 (quoted in `docs/findings.md`), `docs/vision.md`, `docs/architecture.md`, the ADRs.
 
 Stages follow the human's PoC -> MVP -> RC.1 wording. The project's current stage in `CLAUDE.md` is **Prototype**, which is the PoC stage here. Entering MVP changes the stage, so it needs the human's approval (and an amended `docs/vision.md`).
 
@@ -67,7 +67,7 @@ Candidate features, from the journal and the vision's deferred list. Order and m
 | Agent context overview per project: files, tools, MCP servers and skills; global versus in the repo; context in `~/Work` | Journal 2026-11-12 | A vision amendment: "not a file browser" is a non-goal, so this has to be a defined view, not a disk browser |
 | Handoff between agents (a convention for handoff files, surfaced in the app) | Journal 2026-11-12 | Agree the convention in the workflow first; the app only displays it |
 | SolidCraft and Godot workflow (for example open the app from a project, show recent renders or files) | Journal 2026-11-13 | A concrete example from the human of what would help; probably one integration at a time |
-| Basic git panel (status, diff view; not a full client) | Vision, deferred | Whether it stays a non-goal |
+| **Git information view (status, diff; not a full client). Prioritized by the human 2026-11-22** | Vision, deferred | Amend the non-goal; scope of the first view |
 | Plain-text and code viewing with highlighting for non-markdown files | Vision, secondary | Priority |
 | Find in document, copy link, better pop-out management | Vision gaps | Priority |
 | Choose the file icons in Settings (Nerd Font glyphs now; an icon set or per-kind choices later) | Human review of T-21, 2026-11-16 | Whether to bundle an icon set (`docs/open-decisions.md` item 15) |
