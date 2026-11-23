@@ -1,6 +1,6 @@
 # 0006 Session handling
 
-Status: proposed (2026-11-10)
+Status: accepted (2026-11-23, Gate A: kept after the prototype, see docs/reviews/gate-a-evidence.md)
 
 ## Context
 Entering a project should focus its Claude Code session. The user chose that sessions need not survive closing the app. Unload only removes a project from the view.

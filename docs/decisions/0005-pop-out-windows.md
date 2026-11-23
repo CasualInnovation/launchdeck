@@ -1,6 +1,6 @@
 # 0005 Pop-out windows
 
-Status: proposed (2026-11-10)
+Status: accepted (2026-11-23, Gate A: kept after the prototype, see docs/reviews/gate-a-evidence.md)
 
 ## Context
 A file can open as a tab in the main viewport, or pop out so that Hyprland tiles it next to the terminal. Pop-outs must stay in sync with app state (pins, file changes).

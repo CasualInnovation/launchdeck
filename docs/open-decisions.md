@@ -14,7 +14,7 @@ Collected 2026-11-15. The agent does not decide these; they are walked through t
 
 ## B. Architecture (would touch an ADR)
 
-8. **The keep / rewrite / drop decision** (T-14) and, with it, the Gate A stack review: VTE against `alacritty_terminal` (ADR 0002), WebKitGTK read-mode (ADR 0003/0004), GTK4 (ADR 0001), session survival (ADR 0006), the state file (ADR 0007). **Open: the human wants to discuss and analyze first.**
+8. **The keep / rewrite / drop decision** (T-14) and, with it, the Gate A stack review: VTE against `alacritty_terminal` (ADR 0002), WebKitGTK read-mode (ADR 0003/0004), GTK4 (ADR 0001), session survival (ADR 0006), the state file (ADR 0007). **Decided 2026-11-23: keep** (Rust, GTK4, VTE, WebKitGTK read-mode, state.toml, sessions as is). ADRs 0001, 0005, 0006, 0007 accepted; ADR 0008 (git via the git command) proposed pending a spike. Evidence in `docs/reviews/gate-a-evidence.md`.
 9. **Refactor list at Gate A** (moving logic out of `crates/app` into `core`, real `TerminalView` / `RenderedDoc` seams, typed settings and one shortcut table, tests for UI flows). Agent proposes, human approves. **Decided 2026-11-22: approved as the first MVP tasks**, but they are only written as task files once decision 8 is keep.
 
 ## C. Small product choices the agent made and the human may want to reverse

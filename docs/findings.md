@@ -426,3 +426,6 @@ Human: with the scrollable tab bar the first tab said "te..." and the others onl
 
 ## 2026-11-22: open decisions walked through
 Answers are in `docs/open-decisions.md`. Decided: stages and gate placement as drafted; status bar and agent context view are MVP candidates; SolidCraft/Godot and handoff wait for the human; RC.1 is the bridge between personal tool and other users; MVP list gains agent tabs, code viewing, find/copy link/pop-out management, icon choice, and git visualization as the priority; small choices 10-16 kept as built; refactor list approved as first MVP tasks. Open: the keep/rewrite/drop decision (T-14), which the human wants to analyze and discuss first.
+
+## 2026-11-23: T-14 decision: keep
+The human decided to keep the prototype and move towards an MVP. Hypothesis: met (journal 2026-11-22). Stack kept: Rust, GTK4, VTE, WebKitGTK for markdown and Mermaid, `state.toml`. A native git branch tree is drawn with GTK, not WebKit; git data comes from the `git` command (ADR 0008, proposed, spike to confirm). ADRs 0001, 0005, 0006, 0007 accepted. Not yet measured by the human: key-to-pixel feel, scrolling smoothness; `tools/perf.py` not re-run since 2026-11-11. The MVP draft (vision amendment, tasks) is in `docs/reviews/mvp-draft.md` and is not applied.

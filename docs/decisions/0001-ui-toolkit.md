@@ -1,6 +1,6 @@
 # 0001 UI toolkit
 
-Status: proposed (2026-11-10)
+Status: accepted (2026-11-23, Gate A: kept after the prototype, see docs/reviews/gate-a-evidence.md)
 
 ## Context
 Native Rust, Linux/Wayland/Hyprland, no webview. Needs multiple windows (pop-out), good text and IME, a strong terminal, and room for a performance-focused future. The vision's main fail condition is a terminal that feels worse than the user's own.

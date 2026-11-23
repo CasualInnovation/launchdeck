@@ -1,6 +1,6 @@
 # 0007 Core crate, persistence and language boundary
 
-Status: proposed (2026-11-10)
+Status: accepted (2026-11-23, Gate A: kept after the prototype, see docs/reviews/gate-a-evidence.md)
 
 ## Context
 The toolkit may be replaced later, and the app must restore pins, active projects and window state. Rust is the main language, Python only if needed.
