@@ -1,0 +1,18 @@
+[package]
+name = "app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "launchdeck"
+path = "src/main.rs"
+
+[dependencies]
+gtk4.workspace = true
+vte4.workspace = true
+webkit6.workspace = true
+toml = "1.2"
+launchdeck-core = { path = "../core" }
+launchdeck-markdown = { path = "../markdown" }
